@@ -1,1 +1,10 @@
+pub mod assets;
+pub mod activity_logs;
+pub mod auth;
+pub mod borrowings;
+pub mod categories;
+pub mod reports;
+pub mod requests;
+pub mod schedule;
+pub mod users;
 pub mod welcome;

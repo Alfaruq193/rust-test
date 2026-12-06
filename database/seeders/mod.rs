@@ -7,10 +7,16 @@ use crate::models::User;
 pub async fn database() -> laravel::Result<()> {
     // User::factory().count(10).create().await?;
 
-    create!(User::factory() {
-        name: "Test User",
-        email: "test@example.com",
-    })
+    User::update_or_create(
+        User::email.eq("test@example.com"),
+        create!(User {
+            name: "Test User",
+            ite_id: "ITE-000001",
+            password: "password",
+            role: "super_admin",
+            ..
+        }),
+    )
     .await?;
 
     Ok(())
