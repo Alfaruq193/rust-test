@@ -9,6 +9,7 @@ pub struct Asset {
     pub asset_code: String,
     pub name: String,
     pub category: String,
+    pub unit: String,
     pub serial_number: Option<String>,
     pub status: String,
     pub location: Option<String>,

@@ -2,7 +2,7 @@ use laravel::auth::{Authenticate, RedirectIfAuthenticated};
 use laravel::http::middleware::PreventRequestForgery;
 use laravel::prelude::*;
 
-use crate::http::handlers::{assets, auth, borrowings, categories, users, welcome};
+use crate::http::handlers::{assets, auth, borrowings, categories, units, users, welcome};
 
 pub fn routes(route: &mut Router) {
     route.middleware(RedirectIfAuthenticated).group(|route| {
@@ -21,6 +21,9 @@ pub fn routes(route: &mut Router) {
         route.put("/categories/{category}", categories::rename);
         route.delete("/categories/{category}", categories::destroy);
         route.get("/categories", categories::index);
+        route.post("/units", units::store);
+        route.put("/units/{unit}", units::rename);
+        route.delete("/units/{unit}", units::destroy);
         route.post("/assets", assets::store);
         route.put("/assets/{asset}", assets::update_asset);
         route.delete("/assets/{asset}", assets::destroy);

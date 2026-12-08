@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { router, useForm, usePage } from '@inertiajs/react';
 import PageFrame from '../components/PageFrame';
 
@@ -25,6 +25,10 @@ export default function Users({
     const [editingUser, setEditingUser] = useState<User | null>(null);
     const [selectedRole, setSelectedRole] = useState('user');
     const [checkedPermissions, setCheckedPermissions] = useState<string[]>(role_permissions.user ?? []);
+
+    useEffect(() => {
+        setCheckedPermissions(role_permissions[selectedRole] ?? []);
+    }, [role_permissions, selectedRole]);
     const startEditing = (user: User) => {
         setEditingUser(user);
         editForm.setData({ name: user.name, ite_id: user.ite_id, email: user.email, password: '', role: user.role });

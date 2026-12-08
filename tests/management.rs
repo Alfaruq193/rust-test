@@ -187,6 +187,7 @@ async fn deleting_a_user_keeps_borrowing_history_and_protects_super_admins(
         asset_code: "AST-DELETE-USER",
         name: "Borrowed laptop",
         category: "Laptop",
+        unit: "Unit",
         serial_number: None::<String>,
         status: "borrowed",
         location: None::<String>,
@@ -247,6 +248,7 @@ async fn assets_can_be_edited_and_deleted_with_database_sync(app: Application) -
         asset_code: "AST-SYNC-001",
         name: "MacBook Air M2",
         category: "Laptop",
+        unit: "Unit",
         serial_number: Some("SN-OLD-001".to_string()),
         status: "available",
         location: Some("Gudang IT".to_string()),
@@ -319,6 +321,16 @@ async fn assets_can_be_edited_and_deleted_with_database_sync(app: Application) -
     })
     .await?;
 
+    app.get("/assets")
+        .acting_as(&ordinary)
+        .await
+        .assert_inertia()
+        .component("Assets")
+        .has("assets")
+        .has("categories")
+        .has("borrowings")
+        .has_count("borrowings", 1);
+
     app.delete(format!("/assets/{}", asset.id))
         .acting_as(&admin)
         .from("/assets")
@@ -335,6 +347,103 @@ async fn assets_can_be_edited_and_deleted_with_database_sync(app: Application) -
             .await?,
         1
     );
+
+    app.post("/assets")
+        .acting_as(&admin)
+        .from("/assets")
+        .form([
+            ("asset_code", "AST-FROM-ASSETS"),
+            ("name", "Switch 24 Port"),
+            ("category", "Network"),
+        ])
+        .await
+        .assert_redirect_back();
+
+    let created = Asset::query()
+        .filter(Asset::asset_code.eq("AST-FROM-ASSETS"))
+        .first()
+        .await?
+        .expect("asset created from /assets");
+    app.post(format!("/assets/{}/available", created.id))
+        .acting_as(&admin)
+        .await
+        .assert_status(409);
+    app.post(format!("/assets/{}/maintenance", created.id))
+        .acting_as(&admin)
+        .from("/assets")
+        .await
+        .assert_redirect_back();
+    app.post(format!("/assets/{}/maintenance", created.id))
+        .acting_as(&admin)
+        .await
+        .assert_status(409);
+
+    Ok(())
+}
+
+#[laravel::test]
+async fn unit_categories_sync_with_assets_and_block_deletion_when_in_use(app: Application) -> laravel::Result<()> {
+    let admin = create!(User {
+        name: "Unit Admin",
+        ite_id: "ITE-UNIT-ADMIN",
+        email: "unit-admin@example.test",
+        role: "admin",
+        password: "password",
+    })
+    .await?;
+
+    app.post("/units")
+        .acting_as(&admin)
+        .form([("name", "Pcs")])
+        .await
+        .assert_redirect();
+
+    app.get("/categories")
+        .acting_as(&admin)
+        .await
+        .assert_inertia()
+        .component("Categories")
+        .has("categories")
+        .has("units")
+        .has_count("units", 1);
+
+    app.post("/assets")
+        .acting_as(&admin)
+        .from("/assets")
+        .form([
+            ("asset_code", "AST-UNIT-001"),
+            ("name", "HDMI Cable"),
+            ("category", "Aksesoris"),
+            ("unit", "Pcs"),
+        ])
+        .await
+        .assert_redirect_back();
+
+    app.assert_database_has("assets", json!({ "asset_code": "AST-UNIT-001", "unit": "Pcs" }))
+        .await;
+
+    let unit = app::models::Unit::query()
+        .filter(app::models::Unit::name.eq("Pcs"))
+        .first()
+        .await?
+        .expect("unit created");
+
+    app.put(format!("/units/{}", unit.id))
+        .acting_as(&admin)
+        .form([("name", "Unit Kerja")])
+        .await
+        .assert_redirect();
+
+    app.assert_database_has(
+        "assets",
+        json!({ "asset_code": "AST-UNIT-001", "unit": "Unit Kerja" }),
+    )
+    .await;
+
+    app.delete(format!("/units/{}", unit.id))
+        .acting_as(&admin)
+        .await
+        .assert_status(409);
 
     Ok(())
 }

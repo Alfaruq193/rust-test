@@ -8,7 +8,7 @@ pub struct PermissionDefinition {
     pub description: &'static str,
 }
 
-pub const PERMISSIONS: [PermissionDefinition; 10] = [
+pub const PERMISSIONS: [PermissionDefinition; 11] = [
     PermissionDefinition {
         key: "view_assets",
         label: "Lihat data aset",
@@ -27,7 +27,12 @@ pub const PERMISSIONS: [PermissionDefinition; 10] = [
     PermissionDefinition {
         key: "create_borrowings",
         label: "Ajukan peminjaman",
-        description: "Membuat peminjaman atau permintaan aset.",
+        description: "Membuat pengajuan peminjaman aset.",
+    },
+    PermissionDefinition {
+        key: "create_requests",
+        label: "Permintaan baru",
+        description: "Mengajukan permintaan aset baru.",
     },
     PermissionDefinition {
         key: "manage_borrowings",
@@ -69,13 +74,14 @@ pub fn default_permissions(role: &str) -> Vec<&'static str> {
             "manage_assets",
             "view_borrowings",
             "create_borrowings",
+            "create_requests",
             "manage_borrowings",
             "manage_categories",
             "view_reports",
             "manage_users",
             "view_activity_logs",
         ],
-        _ => vec!["view_assets", "view_borrowings", "create_borrowings"],
+        _ => vec!["view_assets", "view_borrowings", "create_borrowings", "create_requests"],
     }
 }
 

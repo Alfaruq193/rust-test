@@ -100,9 +100,9 @@ export default function Sidebar({ active }: { active: SidebarSection }) {
             case 'assets':
                 return canAccess('view_assets') || canAccess('manage_assets');
             case 'borrowings':
-                return canAccess('view_borrowings') || canAccess('manage_borrowings');
+                return canAccess('view_borrowings') || canAccess('create_borrowings') || canAccess('manage_borrowings');
             case 'requests':
-                return canAccess('view_borrowings') || canAccess('create_borrowings');
+                return canAccess('view_borrowings') || canAccess('create_requests') || canAccess('manage_borrowings');
             case 'schedule':
                 return canAccess('view_borrowings');
             case 'categories':

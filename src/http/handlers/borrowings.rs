@@ -6,7 +6,7 @@ use laravel::prelude::*;
 use crate::models::{Asset, Borrowing, User, activity_log::record_activity};
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    if !user.can_view_borrowings().await? {
+    if !user.can_view_borrowings().await? && !user.can_create_borrowings().await? {
         return Err(laravel::abort(403));
     }
     let borrowings = if user.can_manage_borrowings().await? {
@@ -71,7 +71,7 @@ pub async fn store_request(
     user: Authenticated<User>,
     Valid(input): Valid<StoreRequest>,
 ) -> laravel::Result<Redirect> {
-    if !user.can_create_borrowings().await? {
+    if !user.can_create_requests().await? {
         return Err(laravel::abort(403));
     }
     let borrowing_input = StoreBorrowing {
@@ -123,7 +123,7 @@ async fn store_movement(
     )
     .await?;
 
-    Ok(Redirect::to("/"))
+    Ok(Redirect::back())
 }
 
 pub async fn approve(user: Authenticated<User>, mut borrowing: Borrowing) -> laravel::Result<Redirect> {

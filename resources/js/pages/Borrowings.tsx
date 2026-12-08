@@ -1,11 +1,13 @@
-import { useState } from 'react';
-import { Link, router, usePage } from '@inertiajs/react';
+import { useState, type FormEvent } from 'react';
+import { router, useForm, usePage } from '@inertiajs/react';
 import PageFrame from '../components/PageFrame';
+import { can, type AuthUser } from '../permissions';
 
 interface Asset {
     id: number;
     asset_code: string;
     name: string;
+    status: string;
 }
 interface Borrowing {
     id: number;
@@ -17,14 +19,58 @@ interface Borrowing {
     notes: string | null;
 }
 
+function localDateTimeValue() {
+    const now = new Date();
+    now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+    return now.toISOString().slice(0, 16);
+}
+
 export default function Borrowings({ borrowings = [], assets = [] }: { borrowings?: Borrowing[]; assets?: Asset[] }) {
-    const { auth } = usePage<{ auth: { role: string; permissions?: string[] } | null }>().props;
-    const canManageBorrowings = auth?.permissions?.includes('manage_borrowings') ?? false;
+    const { auth } = usePage<{ auth: (AuthUser & { name?: string }) | null }>().props;
+    const canManageBorrowings = can(auth, 'manage_borrowings');
+    const canCreateBorrowings = can(auth, 'create_borrowings');
+    const [modalOpen, setModalOpen] = useState(false);
+    const form = useForm({
+        asset_id: 0,
+        borrower_name: auth?.name ?? '',
+        department: '',
+        borrowed_at: localDateTimeValue(),
+        due_date: '',
+        notes: '',
+    });
+    const availableAssets = assets.filter((asset) => asset.status === 'available');
     const [filter, setFilter] = useState(() =>
         typeof window === 'undefined' ? 'all' : (new URLSearchParams(window.location.search).get('status') ?? 'all'),
     );
     const rows = borrowings.filter((borrowing) => filter === 'all' || borrowing.status === filter);
     const assetById = new Map(assets.map((asset) => [asset.id, asset]));
+    const openModal = () => {
+        form.clearErrors();
+        form.setData({
+            asset_id: 0,
+            borrower_name: auth?.name ?? '',
+            department: '',
+            borrowed_at: localDateTimeValue(),
+            due_date: '',
+            notes: '',
+        });
+        setModalOpen(true);
+    };
+    const submitBorrowing = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        form.transform((data) => ({
+            ...data,
+            borrowed_at: new Date(data.borrowed_at).toISOString(),
+            due_date: new Date(`${data.due_date}T23:59:59`).toISOString(),
+        }));
+        form.post('/borrowings', {
+            preserveScroll: true,
+            onSuccess: () => {
+                setModalOpen(false);
+                form.reset();
+            },
+        });
+    };
     const statusLabel = (status: string) =>
         ({
             pending: 'Menunggu',
@@ -56,12 +102,15 @@ export default function Borrowings({ borrowings = [], assets = [] }: { borrowing
                         <h2 className="text-sm font-semibold">Riwayat peminjaman</h2>
                         <p className="mt-1 text-xs text-stone-500">{borrowings.length} transaksi peminjaman</p>
                     </div>
-                    <Link
-                        href="/?modal=borrowing"
-                        className="rounded-xl bg-[#C5922E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#9E701B]"
-                    >
-                        + Pinjam Baru
-                    </Link>
+                    {canCreateBorrowings && (
+                        <button
+                            type="button"
+                            onClick={openModal}
+                            className="rounded-xl bg-[#C5922E] px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[#9E701B]"
+                        >
+                            + Pinjam Baru
+                        </button>
+                    )}
                 </div>
                 <div className="flex flex-wrap gap-2 px-4 pt-4 sm:px-5">
                     {[
@@ -137,13 +186,27 @@ export default function Borrowings({ borrowings = [], assets = [] }: { borrowing
                                     {canManageBorrowings && borrowing.status === 'pending' && (
                                         <>
                                             <button
-                                                onClick={() => router.post(`/borrowings/${borrowing.id}/reject`)}
+                                                type="button"
+                                                onClick={() =>
+                                                    router.post(
+                                                        `/borrowings/${borrowing.id}/reject`,
+                                                        {},
+                                                        { preserveScroll: true },
+                                                    )
+                                                }
                                                 className="rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-medium text-stone-600 transition hover:bg-stone-50"
                                             >
                                                 Tolak
                                             </button>
                                             <button
-                                                onClick={() => router.post(`/borrowings/${borrowing.id}/approve`)}
+                                                type="button"
+                                                onClick={() =>
+                                                    router.post(
+                                                        `/borrowings/${borrowing.id}/approve`,
+                                                        {},
+                                                        { preserveScroll: true },
+                                                    )
+                                                }
                                                 className="rounded-lg bg-[#C5922E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#9E701B]"
                                             >
                                                 Setujui
@@ -152,7 +215,14 @@ export default function Borrowings({ borrowings = [], assets = [] }: { borrowing
                                     )}
                                     {canManageBorrowings && borrowing.status === 'borrowed' && (
                                         <button
-                                            onClick={() => router.post(`/borrowings/${borrowing.id}/return`)}
+                                            type="button"
+                                            onClick={() =>
+                                                router.post(
+                                                    `/borrowings/${borrowing.id}/return`,
+                                                    {},
+                                                    { preserveScroll: true },
+                                                )
+                                            }
                                             className="rounded-lg bg-[#C5922E] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#9E701B]"
                                         >
                                             Tandai kembali
@@ -169,6 +239,150 @@ export default function Borrowings({ borrowings = [], assets = [] }: { borrowing
                     )}
                 </div>
             </section>
+            {modalOpen && canCreateBorrowings && (
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#1C1917]/45 p-4 backdrop-blur-sm"
+                    onMouseDown={(event) => {
+                        if (event.target === event.currentTarget) setModalOpen(false);
+                    }}
+                >
+                    <section
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="borrowings-create-title"
+                        className="w-full max-w-lg rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl sm:p-8"
+                    >
+                        <div className="mb-6 flex items-start justify-between gap-4">
+                            <div>
+                                <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#9E701B]">
+                                    Peminjaman
+                                </p>
+                                <h2 id="borrowings-create-title" className="mt-1 text-xl font-bold">
+                                    Catat peminjaman baru
+                                </h2>
+                                <p className="mt-1 text-sm text-stone-500">
+                                    Permintaan akan masuk ke antrean persetujuan.
+                                </p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setModalOpen(false)}
+                                aria-label="Tutup"
+                                className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-600 bg-rose-600 p-0 text-xl leading-none text-white transition hover:border-rose-700 hover:bg-rose-700"
+                            >
+                                ×
+                            </button>
+                        </div>
+                        <form onSubmit={submitBorrowing} className="space-y-4">
+                            <label className="block text-xs font-medium text-stone-600">
+                                Pilih aset
+                                <select
+                                    required
+                                    value={form.data.asset_id || ''}
+                                    onChange={(event) => form.setData('asset_id', Number(event.target.value))}
+                                    className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                >
+                                    <option value="">Pilih aset tersedia</option>
+                                    {availableAssets.map((asset) => (
+                                        <option key={asset.id} value={asset.id}>
+                                            {asset.asset_code} · {asset.name}
+                                        </option>
+                                    ))}
+                                </select>
+                                {form.errors.asset_id && (
+                                    <span className="mt-1 block text-xs text-rose-600">{form.errors.asset_id}</span>
+                                )}
+                            </label>
+                            <label className="block text-xs font-medium text-stone-600">
+                                Nama peminjam
+                                <input
+                                    required
+                                    readOnly={auth?.role === 'user'}
+                                    value={form.data.borrower_name}
+                                    onChange={(event) => form.setData('borrower_name', event.target.value)}
+                                    placeholder="Nama lengkap"
+                                    className={`mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10 ${auth?.role === 'user' ? 'bg-stone-50 text-stone-500' : ''}`}
+                                />
+                                {form.errors.borrower_name && (
+                                    <span className="mt-1 block text-xs text-rose-600">
+                                        {form.errors.borrower_name}
+                                    </span>
+                                )}
+                            </label>
+                            <div className="grid gap-4 sm:grid-cols-2">
+                                <label className="block text-xs font-medium text-stone-600">
+                                    Departemen
+                                    <input
+                                        value={form.data.department}
+                                        onChange={(event) => form.setData('department', event.target.value)}
+                                        placeholder="Contoh: IT"
+                                        className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                    />
+                                </label>
+                                <label className="block text-xs font-medium text-stone-600">
+                                    Waktu peminjaman
+                                    <input
+                                        required
+                                        type="datetime-local"
+                                        value={form.data.borrowed_at}
+                                        onChange={(event) => form.setData('borrowed_at', event.target.value)}
+                                        className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                    />
+                                    {form.errors.borrowed_at && (
+                                        <span className="mt-1 block text-xs text-rose-600">
+                                            {form.errors.borrowed_at}
+                                        </span>
+                                    )}
+                                </label>
+                                <label className="block text-xs font-medium text-stone-600 sm:col-span-2">
+                                    Tanggal jatuh tempo
+                                    <input
+                                        required
+                                        type="date"
+                                        min={form.data.borrowed_at.slice(0, 10)}
+                                        value={form.data.due_date}
+                                        onChange={(event) => form.setData('due_date', event.target.value)}
+                                        className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                    />
+                                    {form.errors.due_date && (
+                                        <span className="mt-1 block text-xs text-rose-600">{form.errors.due_date}</span>
+                                    )}
+                                </label>
+                            </div>
+                            <label className="block text-xs font-medium text-stone-600">
+                                Catatan <span className="font-normal text-stone-400">(opsional)</span>
+                                <textarea
+                                    rows={2}
+                                    value={form.data.notes}
+                                    onChange={(event) => form.setData('notes', event.target.value)}
+                                    placeholder="Keperluan peminjaman"
+                                    className="mt-1.5 w-full rounded-xl border border-stone-200 px-3 py-2.5 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                />
+                            </label>
+                            {availableAssets.length === 0 && (
+                                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                                    Belum ada aset yang tersedia untuk dipinjam.
+                                </p>
+                            )}
+                            <div className="flex justify-end gap-2 pt-2">
+                                <button
+                                    type="button"
+                                    onClick={() => setModalOpen(false)}
+                                    className="rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-50"
+                                >
+                                    Batal
+                                </button>
+                                <button
+                                    disabled={form.processing || availableAssets.length === 0}
+                                    className="rounded-xl bg-[#C5922E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9E701B] disabled:opacity-60"
+                                >
+                                    {form.processing ? 'Mengirim…' : 'Kirim peminjaman'}
+                                </button>
+                            </div>
+                        </form>
+                    </section>
+                </div>
+            )}
         </PageFrame>
     );
 }

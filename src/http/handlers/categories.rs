@@ -3,14 +3,15 @@ use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
 
-use crate::models::{Category, User, activity_log::record_activity};
+use crate::models::{Category, Unit, User, activity_log::record_activity};
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    if !user.can_manage_assets().await? {
+    if !user.can_manage_categories().await? {
         return Err(laravel::abort(403));
     }
     let categories = Category::query().order_by(Category::name.asc()).get().await?;
-    Ok(inertia::render("Categories", props! { categories }))
+    let units = Unit::query().order_by(Unit::name.asc()).get().await?;
+    Ok(inertia::render("Categories", props! { categories, units }))
 }
 
 #[laravel::input(fills = Category)]
@@ -28,7 +29,7 @@ pub struct RenameCategory {
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<CategoryInput>) -> laravel::Result<Redirect> {
-    if !user.can_manage_assets().await? {
+    if !user.can_manage_categories().await? {
         return Err(laravel::abort(403));
     }
     let category = create!(Category { ..input }).await?;
@@ -48,7 +49,7 @@ pub async fn rename(
     mut category: Category,
     Valid(input): Valid<RenameCategory>,
 ) -> laravel::Result<Redirect> {
-    if !user.can_manage_assets().await? {
+    if !user.can_manage_categories().await? {
         return Err(laravel::abort(403));
     }
     let old_name = category.name.clone();
@@ -69,7 +70,7 @@ pub async fn rename(
 }
 
 pub async fn destroy(user: Authenticated<User>, category: Category) -> laravel::Result<Redirect> {
-    if !user.can_manage_assets().await? {
+    if !user.can_manage_categories().await? {
         return Err(laravel::abort(403));
     }
     let used = crate::models::Asset::query()

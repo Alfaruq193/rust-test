@@ -5,6 +5,7 @@ export const PERMISSION_KEYS = [
     'manage_assets',
     'view_borrowings',
     'create_borrowings',
+    'create_requests',
     'manage_borrowings',
     'manage_categories',
     'view_reports',
@@ -20,13 +21,14 @@ const ROLE_DEFAULTS: Record<string, readonly string[]> = {
         'manage_assets',
         'view_borrowings',
         'create_borrowings',
+        'create_requests',
         'manage_borrowings',
         'manage_categories',
         'view_reports',
         'manage_users',
         'view_activity_logs',
     ],
-    user: ['view_assets', 'view_borrowings', 'create_borrowings'],
+    user: ['view_assets', 'view_borrowings', 'create_borrowings', 'create_requests'],
 };
 
 export function permissionsFor(auth: AuthUser | null | undefined): string[] {

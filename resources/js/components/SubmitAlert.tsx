@@ -20,15 +20,20 @@ function successMessage(submission: Submission): string {
     const assetName = name || value(data, 'asset_code') || 'Aset';
     if (path === '/assets' && method === 'post') return `Aset “${assetName}” berhasil ditambahkan.`;
     if (/^\/assets\/\d+$/.test(path) && method === 'put') return `Perubahan aset “${assetName}” berhasil disimpan.`;
-    if (/^\/assets\/\d+$/.test(path) && method === 'delete') return `Aset “${assetName}” berhasil dihapus.`;
+    if (/^\/assets\/\d+$/.test(path) && method === 'delete')
+        return name || value(data, 'asset_code') ? `Aset “${assetName}” berhasil dihapus.` : 'Aset berhasil dihapus.';
     if (path.endsWith('/maintenance'))
         return `Aset ${path.match(/\/assets\/(\d+)/)?.[1] ?? ''} ditandai untuk maintenance.`;
     if (path.endsWith('/available')) return `Aset ${path.match(/\/assets\/(\d+)/)?.[1] ?? ''} ditandai tersedia.`;
     if (path === '/categories' && method === 'post') return `Kategori “${name}” berhasil ditambahkan.`;
     if (/^\/categories\/\d+$/.test(path) && method === 'put') return `Kategori berhasil diubah menjadi “${name}”.`;
     if (/^\/categories\/\d+$/.test(path) && method === 'delete') return 'Kategori berhasil dihapus.';
+    if (path === '/units' && method === 'post') return `Satuan “${name}” berhasil ditambahkan.`;
+    if (/^\/units\/\d+$/.test(path) && method === 'put') return `Satuan berhasil diubah menjadi “${name}”.`;
+    if (/^\/units\/\d+$/.test(path) && method === 'delete') return 'Satuan berhasil dihapus.';
     if (path === '/users' && method === 'post') return `Akun “${name}” berhasil dibuat.`;
     if (/^\/users\/\d+$/.test(path) && method === 'put') return `Data pengguna “${name}” berhasil diperbarui.`;
+    if (/^\/users\/\d+$/.test(path) && method === 'delete') return 'Akun pengguna berhasil dihapus.';
     if (/^\/roles\/[a-z_]+\/permissions$/.test(path) && method === 'put') return 'Hak akses role berhasil diperbarui.';
     if (path === '/profile') return 'Profil akun berhasil diperbarui.';
     if (path === '/borrowings' && method === 'post')
@@ -49,6 +54,7 @@ function actionSubject(submission: Submission | undefined): string {
     const name = value(data, 'name') || value(data, 'asset_code');
     if (path.startsWith('/assets')) return name ? `aset “${name}”` : 'aset';
     if (path.startsWith('/categories')) return name ? `kategori “${name}”` : 'kategori';
+    if (path.startsWith('/units')) return name ? `satuan “${name}”` : 'satuan';
     if (path.startsWith('/users')) return name ? `akun “${name}”` : 'akun pengguna';
     if (path === '/profile') return 'profil';
     if (path.startsWith('/requests')) return 'permintaan aset';
@@ -60,6 +66,8 @@ function failureMessage(submission: Submission | undefined, status: number): str
     if (status === 403) return 'Kamu tidak memiliki izin untuk melakukan aksi ini.';
     if (status === 409 && submission?.path.startsWith('/categories/'))
         return 'Kategori masih digunakan oleh aset sehingga tidak dapat dihapus.';
+    if (status === 409 && submission?.path.startsWith('/units/'))
+        return 'Satuan masih digunakan oleh aset sehingga tidak dapat dihapus.';
     if (status === 409 && submission?.path.startsWith('/assets/'))
         return 'Aset memiliki riwayat peminjaman sehingga tidak dapat dihapus.';
     if (status === 409) return 'Data berubah atau bertentangan dengan kondisi saat ini. Muat ulang lalu coba lagi.';

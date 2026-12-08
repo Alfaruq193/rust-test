@@ -10,6 +10,7 @@ interface Borrowing {
     asset_id: number;
     borrower_name: string;
     department: string | null;
+    borrowed_at: string;
     due_date: string;
     movement_type: string;
     status: string;
@@ -37,9 +38,11 @@ export default function Schedule({ borrowings = [], assets = [] }: { borrowings?
                     <div className="mt-5 space-y-3">
                         {active.map((borrowing) => {
                             const asset = assetById.get(borrowing.asset_id);
-                            const due = new Date(borrowing.due_date);
+                            const isRequest = borrowing.movement_type === 'request';
+                            const displayDate = new Date(isRequest ? borrowing.borrowed_at : borrowing.due_date);
                             const isLate =
-                                due < new Date(today.getFullYear(), today.getMonth(), today.getDate()) &&
+                                !isRequest &&
+                                displayDate < new Date(today.getFullYear(), today.getMonth(), today.getDate()) &&
                                 borrowing.status === 'borrowed';
                             return (
                                 <article
@@ -50,17 +53,17 @@ export default function Schedule({ borrowings = [], assets = [] }: { borrowings?
                                         className={`flex h-12 w-12 shrink-0 flex-col items-center justify-center rounded-xl ${isLate ? 'bg-rose-50 text-rose-700' : 'bg-[#FBF5E6] text-[#7D5610]'}`}
                                     >
                                         <span className="text-[10px] uppercase">
-                                            {due.toLocaleDateString('id-ID', { month: 'short' })}
+                                            {displayDate.toLocaleDateString('id-ID', { month: 'short' })}
                                         </span>
-                                        <span className="text-lg font-bold leading-5">{due.getDate()}</span>
+                                        <span className="text-lg font-bold leading-5">{displayDate.getDate()}</span>
                                     </div>
                                     <div className="min-w-0 flex-1">
                                         <p className="truncate text-sm font-semibold">
                                             {asset?.name ?? `Aset ${borrowing.asset_id}`}
                                         </p>
                                         <p className="mt-1 text-xs text-stone-500">
-                                            {borrowing.movement_type === 'request' ? 'Permintaan aset' : 'Peminjaman'} ·{' '}
-                                            {borrowing.borrower_name} · {borrowing.department ?? 'Tanpa departemen'}
+                                            {isRequest ? 'Permintaan aset' : 'Peminjaman'} · {borrowing.borrower_name} ·{' '}
+                                            {borrowing.department ?? 'Tanpa departemen'}
                                         </p>
                                     </div>
                                     <span
@@ -70,7 +73,9 @@ export default function Schedule({ borrowings = [], assets = [] }: { borrowings?
                                             ? 'Terlambat'
                                             : borrowing.status === 'pending'
                                               ? 'Menunggu'
-                                              : 'Dipinjam'}
+                                              : isRequest
+                                                ? 'Diserahkan'
+                                                : 'Dipinjam'}
                                     </span>
                                 </article>
                             );

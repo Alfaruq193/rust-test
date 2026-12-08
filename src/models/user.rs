@@ -48,6 +48,9 @@ impl User {
     pub async fn can_create_borrowings(&self) -> laravel::Result<bool> {
         self.has_permission("create_borrowings").await
     }
+    pub async fn can_create_requests(&self) -> laravel::Result<bool> {
+        self.has_permission("create_requests").await
+    }
     pub async fn can_manage_borrowings(&self) -> laravel::Result<bool> {
         self.has_permission("manage_borrowings").await
     }

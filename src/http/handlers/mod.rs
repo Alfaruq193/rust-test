@@ -6,5 +6,6 @@ pub mod categories;
 pub mod reports;
 pub mod requests;
 pub mod schedule;
+pub mod units;
 pub mod users;
 pub mod welcome;

@@ -1,4 +1,4 @@
-use crate::models::{Asset, Borrowing, Category, User};
+use crate::models::{Asset, Borrowing, Category, Unit, User};
 use laravel::auth::Authenticated;
 use laravel::inertia::{self, Page, props};
 
@@ -32,6 +32,7 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
         maintenance,
     };
     let categories = Category::query().order_by(Category::name.asc()).get().await?;
+    let units = Unit::query().order_by(Unit::name.asc()).get().await?;
 
     Ok(inertia::render(
         "Welcome",
@@ -39,6 +40,7 @@ pub async fn show(user: Authenticated<User>) -> laravel::Result<Page> {
             assets,
             borrowings,
             categories,
+            units,
             stats,
         },
     ))

@@ -4,7 +4,7 @@ use laravel::inertia::{self, Page, props};
 use crate::models::{Asset, Borrowing, User};
 
 pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
-    if !user.can_view_borrowings().await? {
+    if !user.can_view_borrowings().await? && !user.can_create_requests().await? {
         return Err(laravel::abort(403));
     }
     let requests = if user.can_manage_borrowings().await? {

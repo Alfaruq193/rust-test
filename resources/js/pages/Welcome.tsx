@@ -10,6 +10,7 @@ interface Asset {
     asset_code: string;
     name: string;
     category: string;
+    unit?: string;
     status: string;
     location: string | null;
 }
@@ -32,6 +33,11 @@ interface Category {
     name: string;
 }
 
+interface Unit {
+    id: number;
+    name: string;
+}
+
 function localDateTimeValue() {
     const now = new Date();
     now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
@@ -42,6 +48,7 @@ interface DashboardProps {
     assets?: Asset[];
     borrowings?: Borrowing[];
     categories?: Category[];
+    units?: Unit[];
     stats?: {
         total: number;
         available: number;
@@ -50,11 +57,12 @@ interface DashboardProps {
     };
 }
 
-export default function Welcome({ assets = [], borrowings = [], categories = [], stats }: DashboardProps) {
+export default function Welcome({ assets = [], borrowings = [], categories = [], units = [], stats }: DashboardProps) {
     const { auth } = usePage<{ auth: { name: string; role: string; permissions?: string[] } | null }>().props;
     const canManageAssets = can(auth, 'manage_assets');
     const canManageBorrowings = can(auth, 'manage_borrowings');
     const canCreateBorrowings = can(auth, 'create_borrowings');
+    const canCreateRequests = can(auth, 'create_requests');
     const [assetModalOpen, setAssetModalOpen] = useState(false);
     const [borrowingModalOpen, setBorrowingModalOpen] = useState(false);
     const [qrOpen, setQrOpen] = useState(false);
@@ -66,10 +74,10 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
         return new Date(today.getFullYear(), today.getMonth(), 1);
     });
     const [selectedReminderDate, setSelectedReminderDate] = useState<Date | null>(null);
-    const assetForm = useForm({ asset_code: '', name: '', category: '', serial_number: '', location: '' });
+    const assetForm = useForm({ asset_code: '', name: '', category: '', unit: '', serial_number: '', location: '' });
     const borrowingForm = useForm({
         asset_id: 0,
-        borrower_name: '',
+        borrower_name: auth?.name ?? '',
         department: '',
         movement_type: 'loan',
         borrowed_at: localDateTimeValue(),
@@ -77,12 +85,40 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
         notes: '',
     });
 
+    const openBorrowingModal = (movementType: 'loan' | 'request') => {
+        if (movementType === 'loan' && !canCreateBorrowings) return;
+        if (movementType === 'request' && !canCreateRequests) return;
+        borrowingForm.clearErrors();
+        borrowingForm.setData({
+            asset_id: 0,
+            borrower_name: auth?.name ?? '',
+            department: '',
+            movement_type: movementType,
+            borrowed_at: localDateTimeValue(),
+            due_date: '',
+            notes: '',
+        });
+        setBorrowingModalOpen(true);
+    };
+
     useEffect(() => {
         const modal = new URLSearchParams(window.location.search).get('modal');
-        if (modal === 'asset' && canManageAssets) setAssetModalOpen(true);
-        if (modal === 'borrowing' || modal === 'request') {
-            borrowingForm.setData('movement_type', modal === 'request' ? 'request' : 'loan');
+        if (modal === 'asset' && canManageAssets) {
+            setAssetModalOpen(true);
+            window.history.replaceState({}, '', window.location.pathname);
+        }
+        if ((modal === 'borrowing' && canCreateBorrowings) || (modal === 'request' && canCreateRequests)) {
+            borrowingForm.setData({
+                asset_id: 0,
+                borrower_name: auth?.name ?? '',
+                department: '',
+                movement_type: modal === 'request' ? 'request' : 'loan',
+                borrowed_at: localDateTimeValue(),
+                due_date: '',
+                notes: '',
+            });
             setBorrowingModalOpen(true);
+            window.history.replaceState({}, '', window.location.pathname);
         }
     }, []);
     const total = stats?.total ?? 0;
@@ -169,11 +205,12 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
 
     const exportAssets = () => {
         const rows = [
-            ['Kode Aset', 'Nama', 'Kategori', 'Status', 'Lokasi'],
+            ['Kode Aset', 'Nama', 'Kategori', 'Satuan', 'Status', 'Lokasi'],
             ...assets.map((asset) => [
                 asset.asset_code,
                 asset.name,
                 asset.category,
+                asset.unit ?? 'Unit',
                 asset.status,
                 asset.location ?? '',
             ]),
@@ -242,83 +279,81 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                             Ringkasan inventaris dan aktivitas peminjaman kantor.
                         </p>
                     </div>
-                    {canCreateBorrowings && (
-                        <div className="grid w-full grid-cols-1 gap-3 sm:w-auto sm:grid-cols-2">
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    borrowingForm.clearErrors();
-                                    borrowingForm.setData('movement_type', 'loan');
-                                    setBorrowingModalOpen(true);
-                                }}
-                                className="group flex items-center justify-between gap-3 rounded-2xl border border-stone-200/70 bg-white px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#C5922E]/35 hover:shadow-md"
-                            >
-                                <div className="flex min-w-0 items-center gap-3">
-                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBF5E6] text-[#9E701B] transition group-hover:bg-[#F5E8C7]">
-                                        <svg
-                                            className="h-5 w-5"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth={1.7}
-                                            viewBox="0 0 24 24"
-                                            aria-hidden="true"
-                                        >
-                                            <path
-                                                d="M8 7h12m0 0-4-4m4 4-4 4M16 17H4m0 0 4 4m-4-4 4-4"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                        </svg>
-                                    </span>
-                                    <div className="min-w-0">
-                                        <p className="truncate text-sm font-semibold text-[#1C1917]">Pinjam Baru</p>
-                                        <p className="mt-0.5 truncate text-[11px] text-stone-500">
-                                            Catat peminjaman aset
-                                        </p>
+                    {(canCreateBorrowings || canCreateRequests) && (
+                        <div
+                            className={`grid w-full grid-cols-1 gap-3 sm:w-auto ${canCreateBorrowings && canCreateRequests ? 'sm:grid-cols-2' : 'sm:grid-cols-1'}`}
+                        >
+                            {canCreateBorrowings && (
+                                <button
+                                    type="button"
+                                    onClick={() => openBorrowingModal('loan')}
+                                    className="group flex items-center justify-between gap-3 rounded-2xl border border-stone-200/70 bg-white px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#C5922E]/35 hover:shadow-md"
+                                >
+                                    <div className="flex min-w-0 items-center gap-3">
+                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBF5E6] text-[#9E701B] transition group-hover:bg-[#F5E8C7]">
+                                            <svg
+                                                className="h-5 w-5"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth={1.7}
+                                                viewBox="0 0 24 24"
+                                                aria-hidden="true"
+                                            >
+                                                <path
+                                                    d="M8 7h12m0 0-4-4m4 4-4 4M16 17H4m0 0 4 4m-4-4 4-4"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                />
+                                            </svg>
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold text-[#1C1917]">Pinjam Baru</p>
+                                            <p className="mt-0.5 truncate text-[11px] text-stone-500">
+                                                Catat peminjaman aset
+                                            </p>
+                                        </div>
                                     </div>
-                                </div>
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FBF5E6] text-sm font-bold text-[#9E701B] transition group-hover:bg-[#C5922E] group-hover:text-white">
-                                    +
-                                </span>
-                            </button>
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FBF5E6] text-sm font-bold text-[#9E701B] transition group-hover:bg-[#C5922E] group-hover:text-white">
+                                        +
+                                    </span>
+                                </button>
+                            )}
 
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    borrowingForm.clearErrors();
-                                    borrowingForm.setData('movement_type', 'request');
-                                    setBorrowingModalOpen(true);
-                                }}
-                                className="group flex items-center justify-between gap-3 rounded-2xl border border-stone-200/70 bg-white px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#C5922E]/35 hover:shadow-md"
-                            >
-                                <div className="flex min-w-0 items-center gap-3">
-                                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBF5E6] text-[#9E701B] transition group-hover:bg-[#F5E8C7]">
-                                        <svg
-                                            className="h-5 w-5"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth={1.7}
-                                            viewBox="0 0 24 24"
-                                            aria-hidden="true"
-                                        >
-                                            <path
-                                                d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-3 6v6m-3-3h6"
-                                                strokeLinecap="round"
-                                                strokeLinejoin="round"
-                                            />
-                                        </svg>
-                                    </span>
-                                    <div className="min-w-0">
-                                        <p className="truncate text-sm font-semibold text-[#1C1917]">Minta Baru</p>
-                                        <p className="mt-0.5 truncate text-[11px] text-stone-500">
-                                            Ajukan permintaan aset
-                                        </p>
+                            {canCreateRequests && (
+                                <button
+                                    type="button"
+                                    onClick={() => openBorrowingModal('request')}
+                                    className="group flex items-center justify-between gap-3 rounded-2xl border border-stone-200/70 bg-white px-4 py-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-[#C5922E]/35 hover:shadow-md"
+                                >
+                                    <div className="flex min-w-0 items-center gap-3">
+                                        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FBF5E6] text-[#9E701B] transition group-hover:bg-[#F5E8C7]">
+                                            <svg
+                                                className="h-5 w-5"
+                                                fill="none"
+                                                stroke="currentColor"
+                                                strokeWidth={1.7}
+                                                viewBox="0 0 24 24"
+                                                aria-hidden="true"
+                                            >
+                                                <path
+                                                    d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M9 5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2m-3 6v6m-3-3h6"
+                                                    strokeLinecap="round"
+                                                    strokeLinejoin="round"
+                                                />
+                                            </svg>
+                                        </span>
+                                        <div className="min-w-0">
+                                            <p className="truncate text-sm font-semibold text-[#1C1917]">Minta Baru</p>
+                                            <p className="mt-0.5 truncate text-[11px] text-stone-500">
+                                                Ajukan permintaan aset
+                                            </p>
+                                        </div>
                                     </div>
-                                </div>
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FBF5E6] text-sm font-bold text-[#9E701B] transition group-hover:bg-[#C5922E] group-hover:text-white">
-                                    +
-                                </span>
-                            </button>
+                                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FBF5E6] text-sm font-bold text-[#9E701B] transition group-hover:bg-[#C5922E] group-hover:text-white">
+                                        +
+                                    </span>
+                                </button>
+                            )}
                         </div>
                     )}
                 </section>
@@ -427,42 +462,62 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                 {/* Baris 2: Notifikasi | Peminjaman Aktif | Kalender */}
                 <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
                     <div className="lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200/70 shadow-sm flex flex-col justify-between">
-                        <div className="flex items-center justify-between mb-3">
-                            <h2 className="font-semibold text-sm">Notifikasi Aset</h2>
+                        <div className="mb-3 flex items-center justify-between">
+                            <h2 className="font-semibold text-sm">Persetujuan Transaksi Keluar</h2>
                             <span className="rounded-full bg-[#FBF5E6] px-2.5 py-1 text-[10px] font-semibold text-[#7D5610]">
-                                {pendingMovements.length} baru
+                                {pendingMovements.length} menunggu
                             </span>
                         </div>
-                        <div className="space-y-2.5 flex-1">
-                            {pendingMovements.length === 0 ? (
-                                <div className="flex h-full min-h-24 items-center justify-center rounded-xl border border-dashed border-stone-200 bg-[#FAF9F6] px-4 text-center text-xs text-stone-400">
-                                    Belum ada permintaan peminjaman baru.
-                                </div>
-                            ) : (
-                                pendingMovements.slice(0, 2).map((borrowing) => {
+                        {pendingMovements.length === 0 ? (
+                            <div className="flex flex-1 min-h-24 items-center justify-center rounded-xl border border-dashed border-stone-200 bg-[#FAF9F6] p-4 text-center text-xs text-stone-400">
+                                Semua permintaan sudah ditinjau.
+                            </div>
+                        ) : (
+                            <div className="space-y-3 flex-1">
+                                {pendingMovements.slice(0, 2).map((borrowing) => {
                                     const asset = assets.find((item) => item.id === borrowing.asset_id);
                                     return (
                                         <div
                                             key={borrowing.id}
-                                            className="rounded-xl border border-[#C5922E]/15 bg-[#FBF5E6] p-3"
+                                            className="rounded-xl border border-stone-200/70 bg-[#FAF9F6] p-3"
                                         >
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-xs font-semibold text-[#7D5610]">
-                                                    {borrowing.movement_type === 'request'
-                                                        ? 'Permintaan Aset'
-                                                        : 'Permintaan Pinjam'}
-                                                </span>
-                                                <span className="text-[10px] text-stone-400">Menunggu</span>
-                                            </div>
-                                            <p className="mt-1 text-xs text-stone-600">
-                                                {borrowing.borrower_name} mengajukan {asset?.name ?? 'aset'} (
-                                                {asset?.asset_code ?? `ID ${borrowing.asset_id}`})
+                                            <p className="text-xs font-semibold">
+                                                {borrowing.movement_type === 'request' ? 'Permintaan' : 'Pinjam'} ·{' '}
+                                                {asset?.name ?? 'Aset'} · {borrowing.borrower_name}
                                             </p>
+                                            <p className="mt-1 text-[11px] text-stone-500">
+                                                {borrowing.department ?? 'Departemen belum diisi'} ·{' '}
+                                                {borrowing.movement_type === 'request'
+                                                    ? `diminta ${new Date(borrowing.borrowed_at).toLocaleDateString('id-ID')}`
+                                                    : `jatuh tempo ${new Date(borrowing.due_date).toLocaleDateString('id-ID')}`}
+                                            </p>
+                                            {canManageBorrowings && (
+                                                <div className="mt-3 flex gap-2">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            router.post(`/borrowings/${borrowing.id}/reject`)
+                                                        }
+                                                        className="flex-1 rounded-lg bg-stone-100 py-1.5 text-xs font-medium transition hover:bg-stone-200"
+                                                    >
+                                                        Tolak
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            router.post(`/borrowings/${borrowing.id}/approve`)
+                                                        }
+                                                        className="flex-1 rounded-lg bg-[#C5922E] py-1.5 text-xs font-medium text-white transition hover:bg-[#9E701B]"
+                                                    >
+                                                        Setujui
+                                                    </button>
+                                                </div>
+                                            )}
                                         </div>
                                     );
-                                })
-                            )}
-                        </div>
+                                })}
+                            </div>
+                        )}
                     </div>
 
                     <div className="lg:col-span-4 bg-white rounded-2xl p-5 border border-stone-200/70 shadow-sm flex flex-col justify-between">
@@ -547,26 +602,28 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                 )}
                             </div>
                         </div>
-                        {canCreateBorrowings && (
-                            <div className="mt-3 grid grid-cols-2 gap-2">
-                                <button
-                                    onClick={() => {
-                                        borrowingForm.setData('movement_type', 'loan');
-                                        setBorrowingModalOpen(true);
-                                    }}
-                                    className="rounded-xl bg-[#FBF5E6] py-2 text-[11px] font-semibold text-[#7D5610] transition hover:bg-[#F5E8C7]"
-                                >
-                                    + Pinjam Baru
-                                </button>
-                                <button
-                                    onClick={() => {
-                                        borrowingForm.setData('movement_type', 'request');
-                                        setBorrowingModalOpen(true);
-                                    }}
-                                    className="rounded-xl bg-[#FBF5E6] py-2 text-[11px] font-semibold text-[#7D5610] transition hover:bg-[#F5E8C7]"
-                                >
-                                    + Permintaan
-                                </button>
+                        {(canCreateBorrowings || canCreateRequests) && (
+                            <div
+                                className={`mt-3 grid gap-2 ${canCreateBorrowings && canCreateRequests ? 'grid-cols-2' : 'grid-cols-1'}`}
+                            >
+                                {canCreateBorrowings && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openBorrowingModal('loan')}
+                                        className="rounded-xl bg-[#FBF5E6] py-2 text-[11px] font-semibold text-[#7D5610] transition hover:bg-[#F5E8C7]"
+                                    >
+                                        + Pinjam Baru
+                                    </button>
+                                )}
+                                {canCreateRequests && (
+                                    <button
+                                        type="button"
+                                        onClick={() => openBorrowingModal('request')}
+                                        className="rounded-xl bg-[#FBF5E6] py-2 text-[11px] font-semibold text-[#7D5610] transition hover:bg-[#F5E8C7]"
+                                    >
+                                        + Permintaan
+                                    </button>
+                                )}
                             </div>
                         )}
                     </div>
@@ -791,19 +848,31 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                                               ? 'Maintenance'
                                                               : asset.status}
                                                 </span>
-                                                {asset.status === 'available' && (
+                                                {canManageAssets && asset.status === 'available' && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => router.post(`/assets/${asset.id}/maintenance`)}
+                                                        onClick={() =>
+                                                            router.post(
+                                                                `/assets/${asset.id}/maintenance`,
+                                                                {},
+                                                                { preserveScroll: true },
+                                                            )
+                                                        }
                                                         className="hidden rounded-lg border border-stone-200 bg-white px-2 py-1 text-[10px] font-medium text-stone-500 transition hover:border-rose-200 hover:text-rose-700 sm:block"
                                                     >
                                                         Maintenance
                                                     </button>
                                                 )}
-                                                {asset.status === 'maintenance' && (
+                                                {canManageAssets && asset.status === 'maintenance' && (
                                                     <button
                                                         type="button"
-                                                        onClick={() => router.post(`/assets/${asset.id}/available`)}
+                                                        onClick={() =>
+                                                            router.post(
+                                                                `/assets/${asset.id}/available`,
+                                                                {},
+                                                                { preserveScroll: true },
+                                                            )
+                                                        }
                                                         className="hidden rounded-lg border border-stone-200 bg-white px-2 py-1 text-[10px] font-medium text-stone-500 transition hover:border-emerald-200 hover:text-emerald-700 sm:block"
                                                     >
                                                         Siap pakai
@@ -872,62 +941,44 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                             </div>
                         </div>
 
-                        {/* Persetujuan Transaksi */}
+                        {/* Notifikasi Aset */}
                         <div className="bg-white rounded-2xl p-4 border border-stone-200/70 shadow-sm flex-1 flex flex-col justify-between">
                             <div className="mb-3 flex items-center justify-between">
-                                <p className="text-xs font-semibold">Persetujuan Transaksi Keluar</p>
-                                <span className="rounded-full bg-[#FBF5E6] px-2 py-1 text-[10px] font-semibold text-[#7D5610]">
-                                    {pendingMovements.length} menunggu
+                                <p className="text-xs font-semibold">Notifikasi Aset</p>
+                                <span className="rounded-full bg-[#FBF5E6] px-2.5 py-1 text-[10px] font-semibold text-[#7D5610]">
+                                    {pendingMovements.length} baru
                                 </span>
                             </div>
-                            {pendingMovements.length === 0 ? (
-                                <div className="flex flex-1 items-center justify-center rounded-xl border border-dashed border-stone-200 bg-[#FAF9F6] p-4 text-center text-xs text-stone-400">
-                                    Semua permintaan sudah ditinjau.
-                                </div>
-                            ) : (
-                                <div className="space-y-3">
-                                    {pendingMovements.slice(0, 2).map((borrowing) => {
+                            <div className="space-y-2.5 flex-1">
+                                {pendingMovements.length === 0 ? (
+                                    <div className="flex h-full min-h-24 items-center justify-center rounded-xl border border-dashed border-stone-200 bg-[#FAF9F6] px-4 text-center text-xs text-stone-400">
+                                        Belum ada permintaan peminjaman baru.
+                                    </div>
+                                ) : (
+                                    pendingMovements.slice(0, 2).map((borrowing) => {
                                         const asset = assets.find((item) => item.id === borrowing.asset_id);
                                         return (
                                             <div
                                                 key={borrowing.id}
-                                                className="rounded-xl border border-stone-200/70 bg-[#FAF9F6] p-3"
+                                                className="rounded-xl border border-[#C5922E]/15 bg-[#FBF5E6] p-3"
                                             >
-                                                <p className="text-xs font-semibold">
-                                                    {borrowing.movement_type === 'request' ? 'Permintaan' : 'Pinjam'} ·{' '}
-                                                    {asset?.name ?? 'Aset'} · {borrowing.borrower_name}
+                                                <div className="flex items-center justify-between">
+                                                    <span className="text-xs font-semibold text-[#7D5610]">
+                                                        {borrowing.movement_type === 'request'
+                                                            ? 'Permintaan Aset'
+                                                            : 'Permintaan Pinjam'}
+                                                    </span>
+                                                    <span className="text-[10px] text-stone-400">Menunggu</span>
+                                                </div>
+                                                <p className="mt-1 text-xs text-stone-600">
+                                                    {borrowing.borrower_name} mengajukan {asset?.name ?? 'aset'} (
+                                                    {asset?.asset_code ?? `ID ${borrowing.asset_id}`})
                                                 </p>
-                                                <p className="mt-1 text-[11px] text-stone-500">
-                                                    {borrowing.department ?? 'Departemen belum diisi'} ·{' '}
-                                                    {borrowing.movement_type === 'request'
-                                                        ? `diminta ${new Date(borrowing.borrowed_at).toLocaleDateString('id-ID')}`
-                                                        : `jatuh tempo ${new Date(borrowing.due_date).toLocaleDateString('id-ID')}`}
-                                                </p>
-                                                {canManageBorrowings && (
-                                                    <div className="mt-3 flex gap-2">
-                                                        <button
-                                                            onClick={() =>
-                                                                router.post(`/borrowings/${borrowing.id}/reject`)
-                                                            }
-                                                            className="flex-1 rounded-lg bg-stone-100 py-1.5 text-xs font-medium transition hover:bg-stone-200"
-                                                        >
-                                                            Tolak
-                                                        </button>
-                                                        <button
-                                                            onClick={() =>
-                                                                router.post(`/borrowings/${borrowing.id}/approve`)
-                                                            }
-                                                            className="flex-1 rounded-lg bg-[#C5922E] py-1.5 text-xs font-medium text-white transition hover:bg-[#9E701B]"
-                                                        >
-                                                            Setujui
-                                                        </button>
-                                                    </div>
-                                                )}
                                             </div>
                                         );
-                                    })}
-                                </div>
-                            )}
+                                    })
+                                )}
+                            </div>
                         </div>
                     </div>
                 </section>
@@ -1035,6 +1086,48 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                         )}
                                     </label>
                                     <label className="block text-xs font-medium text-stone-600">
+                                        Satuan
+                                        {units.length > 0 ? (
+                                            <select
+                                                required
+                                                value={assetForm.data.unit}
+                                                onChange={(event) => assetForm.setData('unit', event.target.value)}
+                                                className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                            >
+                                                <option value="">Pilih satuan</option>
+                                                {units.map((unit) => (
+                                                    <option key={unit.id} value={unit.name}>
+                                                        {unit.name}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        ) : (
+                                            <>
+                                                <input
+                                                    required
+                                                    maxLength={50}
+                                                    value={assetForm.data.unit}
+                                                    onChange={(event) => assetForm.setData('unit', event.target.value)}
+                                                    placeholder="Contoh: Unit, Pcs, Set"
+                                                    className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                                />
+                                                <Link
+                                                    href="/categories"
+                                                    className="mt-1.5 inline-block text-[11px] font-semibold text-[#9E701B]"
+                                                >
+                                                    Buat master satuan terlebih dahulu
+                                                </Link>
+                                            </>
+                                        )}
+                                        {assetForm.errors.unit && (
+                                            <span className="mt-1 block text-xs text-rose-600">
+                                                {assetForm.errors.unit}
+                                            </span>
+                                        )}
+                                    </label>
+                                </div>
+                                <div className="grid gap-4 sm:grid-cols-2">
+                                    <label className="block text-xs font-medium text-stone-600">
                                         Nomor seri <span className="font-normal text-stone-400">(opsional)</span>
                                         <input
                                             value={assetForm.data.serial_number}
@@ -1043,16 +1136,16 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                             className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
                                         />
                                     </label>
+                                    <label className="block text-xs font-medium text-stone-600">
+                                        Lokasi
+                                        <input
+                                            value={assetForm.data.location}
+                                            onChange={(event) => assetForm.setData('location', event.target.value)}
+                                            placeholder="Contoh: Gudang IT"
+                                            className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                        />
+                                    </label>
                                 </div>
-                                <label className="block text-xs font-medium text-stone-600">
-                                    Lokasi
-                                    <input
-                                        value={assetForm.data.location}
-                                        onChange={(event) => assetForm.setData('location', event.target.value)}
-                                        placeholder="Contoh: Gudang IT"
-                                        className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                    />
-                                </label>
                                 <div className="flex justify-end gap-2 pt-2">
                                     <button
                                         type="button"
@@ -1072,176 +1165,185 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                         </section>
                     )}
 
-                    {borrowingModalOpen && (
-                        <section
-                            role="dialog"
-                            aria-modal="true"
-                            aria-labelledby="borrowing-modal-title"
-                            className="w-full max-w-lg rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl sm:p-8"
-                        >
-                            <div className="mb-6 flex items-start justify-between gap-4">
-                                <div>
-                                    <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#9E701B]">
-                                        {borrowingForm.data.movement_type === 'request'
-                                            ? 'Permintaan Aset'
-                                            : 'Peminjaman'}
-                                    </p>
-                                    <h2 id="borrowing-modal-title" className="mt-1 text-xl font-bold">
-                                        {borrowingForm.data.movement_type === 'request'
-                                            ? 'Ajukan permintaan aset'
-                                            : 'Catat peminjaman baru'}
-                                    </h2>
-                                    <p className="mt-1 text-sm text-stone-500">
-                                        Permintaan akan masuk ke antrean persetujuan.
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setBorrowingModalOpen(false)}
-                                    aria-label="Tutup"
-                                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-600 bg-rose-600 p-0 text-xl leading-none text-white transition hover:border-rose-700 hover:bg-rose-700"
-                                >
-                                    ×
-                                </button>
-                            </div>
-                            <form onSubmit={submitBorrowing} className="space-y-4">
-                                <label className="block text-xs font-medium text-stone-600">
-                                    Pilih aset
-                                    <select
-                                        required
-                                        value={borrowingForm.data.asset_id || ''}
-                                        onChange={(event) =>
-                                            borrowingForm.setData('asset_id', Number(event.target.value))
-                                        }
-                                        className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                    >
-                                        <option value="">Pilih aset tersedia</option>
-                                        {assets
-                                            .filter((asset) => asset.status === 'available')
-                                            .map((asset) => (
-                                                <option key={asset.id} value={asset.id}>
-                                                    {asset.asset_code} · {asset.name}
-                                                </option>
-                                            ))}
-                                    </select>
-                                    {borrowingForm.errors.asset_id && (
-                                        <span className="mt-1 block text-xs text-rose-600">
-                                            {borrowingForm.errors.asset_id}
-                                        </span>
-                                    )}
-                                </label>
-                                <label className="block text-xs font-medium text-stone-600">
-                                    {borrowingForm.data.movement_type === 'request' ? 'Nama pemohon' : 'Nama peminjam'}
-                                    <input
-                                        required
-                                        value={borrowingForm.data.borrower_name}
-                                        onChange={(event) => borrowingForm.setData('borrower_name', event.target.value)}
-                                        placeholder="Nama lengkap"
-                                        className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                    />
-                                    {borrowingForm.errors.borrower_name && (
-                                        <span className="mt-1 block text-xs text-rose-600">
-                                            {borrowingForm.errors.borrower_name}
-                                        </span>
-                                    )}
-                                </label>
-                                <div className="grid gap-4 sm:grid-cols-2">
-                                    <label className="block text-xs font-medium text-stone-600">
-                                        Departemen
-                                        <input
-                                            value={borrowingForm.data.department}
-                                            onChange={(event) =>
-                                                borrowingForm.setData('department', event.target.value)
-                                            }
-                                            placeholder="Contoh: IT"
-                                            className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                        />
-                                    </label>
-                                    <label className="block text-xs font-medium text-stone-600">
-                                        Waktu{' '}
-                                        {borrowingForm.data.movement_type === 'request' ? 'permintaan' : 'peminjaman'}
-                                        <input
-                                            required
-                                            type="datetime-local"
-                                            value={borrowingForm.data.borrowed_at}
-                                            onChange={(event) =>
-                                                borrowingForm.setData('borrowed_at', event.target.value)
-                                            }
-                                            className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                        />
-                                        {borrowingForm.errors.borrowed_at && (
-                                            <span className="mt-1 block text-xs text-rose-600">
-                                                {borrowingForm.errors.borrowed_at}
-                                            </span>
-                                        )}
-                                    </label>
-                                    {borrowingForm.data.movement_type !== 'request' && (
-                                        <label className="block text-xs font-medium text-stone-600 sm:col-span-2">
-                                            Tanggal jatuh tempo
-                                            <input
-                                                required
-                                                type="date"
-                                                min={borrowingForm.data.borrowed_at.slice(0, 10)}
-                                                value={borrowingForm.data.due_date}
-                                                onChange={(event) =>
-                                                    borrowingForm.setData('due_date', event.target.value)
-                                                }
-                                                className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                            />
-                                            {borrowingForm.errors.due_date && (
-                                                <span className="mt-1 block text-xs text-rose-600">
-                                                    {borrowingForm.errors.due_date}
-                                                </span>
-                                            )}
-                                        </label>
-                                    )}
-                                </div>
-                                <label className="block text-xs font-medium text-stone-600">
-                                    Catatan <span className="font-normal text-stone-400">(opsional)</span>
-                                    <textarea
-                                        rows={2}
-                                        value={borrowingForm.data.notes}
-                                        onChange={(event) => borrowingForm.setData('notes', event.target.value)}
-                                        placeholder={
-                                            borrowingForm.data.movement_type === 'request'
-                                                ? 'Keperluan permintaan'
-                                                : 'Keperluan peminjaman'
-                                        }
-                                        className="mt-1.5 w-full rounded-xl border border-stone-200 px-3 py-2.5 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                    />
-                                </label>
-                                {assets.every((asset) => asset.status !== 'available') && (
-                                    <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                                        {borrowingForm.data.movement_type === 'request'
-                                            ? 'Belum ada aset yang tersedia untuk diminta.'
-                                            : 'Belum ada aset yang tersedia untuk dipinjam.'}
-                                    </p>
-                                )}
-                                <div className="flex justify-end gap-2 pt-2">
+                    {borrowingModalOpen &&
+                        ((borrowingForm.data.movement_type === 'request' && canCreateRequests) ||
+                            (borrowingForm.data.movement_type !== 'request' && canCreateBorrowings)) && (
+                            <section
+                                role="dialog"
+                                aria-modal="true"
+                                aria-labelledby="borrowing-modal-title"
+                                className="w-full max-w-lg rounded-2xl border border-stone-200 bg-white p-6 shadow-2xl sm:p-8"
+                            >
+                                <div className="mb-6 flex items-start justify-between gap-4">
+                                    <div>
+                                        <p className="text-xs font-semibold uppercase tracking-[0.15em] text-[#9E701B]">
+                                            {borrowingForm.data.movement_type === 'request'
+                                                ? 'Permintaan Aset'
+                                                : 'Peminjaman'}
+                                        </p>
+                                        <h2 id="borrowing-modal-title" className="mt-1 text-xl font-bold">
+                                            {borrowingForm.data.movement_type === 'request'
+                                                ? 'Ajukan permintaan aset'
+                                                : 'Catat peminjaman baru'}
+                                        </h2>
+                                        <p className="mt-1 text-sm text-stone-500">
+                                            Permintaan akan masuk ke antrean persetujuan.
+                                        </p>
+                                    </div>
                                     <button
                                         type="button"
                                         onClick={() => setBorrowingModalOpen(false)}
-                                        className="rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-50"
+                                        aria-label="Tutup"
+                                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-rose-600 bg-rose-600 p-0 text-xl leading-none text-white transition hover:border-rose-700 hover:bg-rose-700"
                                     >
-                                        Batal
-                                    </button>
-                                    <button
-                                        disabled={
-                                            borrowingForm.processing ||
-                                            assets.every((asset) => asset.status !== 'available')
-                                        }
-                                        className="rounded-xl bg-[#C5922E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9E701B] disabled:opacity-60"
-                                    >
-                                        {borrowingForm.processing
-                                            ? 'Mengirim…'
-                                            : borrowingForm.data.movement_type === 'request'
-                                              ? 'Kirim permintaan'
-                                              : 'Kirim peminjaman'}
+                                        ×
                                     </button>
                                 </div>
-                            </form>
-                        </section>
-                    )}
+                                <form onSubmit={submitBorrowing} className="space-y-4">
+                                    <label className="block text-xs font-medium text-stone-600">
+                                        Pilih aset
+                                        <select
+                                            required
+                                            value={borrowingForm.data.asset_id || ''}
+                                            onChange={(event) =>
+                                                borrowingForm.setData('asset_id', Number(event.target.value))
+                                            }
+                                            className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                        >
+                                            <option value="">Pilih aset tersedia</option>
+                                            {assets
+                                                .filter((asset) => asset.status === 'available')
+                                                .map((asset) => (
+                                                    <option key={asset.id} value={asset.id}>
+                                                        {asset.asset_code} · {asset.name}
+                                                    </option>
+                                                ))}
+                                        </select>
+                                        {borrowingForm.errors.asset_id && (
+                                            <span className="mt-1 block text-xs text-rose-600">
+                                                {borrowingForm.errors.asset_id}
+                                            </span>
+                                        )}
+                                    </label>
+                                    <label className="block text-xs font-medium text-stone-600">
+                                        {borrowingForm.data.movement_type === 'request'
+                                            ? 'Nama pemohon'
+                                            : 'Nama peminjam'}
+                                        <input
+                                            required
+                                            readOnly={auth?.role === 'user'}
+                                            value={borrowingForm.data.borrower_name}
+                                            onChange={(event) =>
+                                                borrowingForm.setData('borrower_name', event.target.value)
+                                            }
+                                            placeholder="Nama lengkap"
+                                            className={`mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10 ${auth?.role === 'user' ? 'bg-stone-50 text-stone-500' : ''}`}
+                                        />
+                                        {borrowingForm.errors.borrower_name && (
+                                            <span className="mt-1 block text-xs text-rose-600">
+                                                {borrowingForm.errors.borrower_name}
+                                            </span>
+                                        )}
+                                    </label>
+                                    <div className="grid gap-4 sm:grid-cols-2">
+                                        <label className="block text-xs font-medium text-stone-600">
+                                            Departemen
+                                            <input
+                                                value={borrowingForm.data.department}
+                                                onChange={(event) =>
+                                                    borrowingForm.setData('department', event.target.value)
+                                                }
+                                                placeholder="Contoh: IT"
+                                                className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                            />
+                                        </label>
+                                        <label className="block text-xs font-medium text-stone-600">
+                                            Waktu{' '}
+                                            {borrowingForm.data.movement_type === 'request'
+                                                ? 'permintaan'
+                                                : 'peminjaman'}
+                                            <input
+                                                required
+                                                type="datetime-local"
+                                                value={borrowingForm.data.borrowed_at}
+                                                onChange={(event) =>
+                                                    borrowingForm.setData('borrowed_at', event.target.value)
+                                                }
+                                                className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                            />
+                                            {borrowingForm.errors.borrowed_at && (
+                                                <span className="mt-1 block text-xs text-rose-600">
+                                                    {borrowingForm.errors.borrowed_at}
+                                                </span>
+                                            )}
+                                        </label>
+                                        {borrowingForm.data.movement_type !== 'request' && (
+                                            <label className="block text-xs font-medium text-stone-600 sm:col-span-2">
+                                                Tanggal jatuh tempo
+                                                <input
+                                                    required
+                                                    type="date"
+                                                    min={borrowingForm.data.borrowed_at.slice(0, 10)}
+                                                    value={borrowingForm.data.due_date}
+                                                    onChange={(event) =>
+                                                        borrowingForm.setData('due_date', event.target.value)
+                                                    }
+                                                    className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                                />
+                                                {borrowingForm.errors.due_date && (
+                                                    <span className="mt-1 block text-xs text-rose-600">
+                                                        {borrowingForm.errors.due_date}
+                                                    </span>
+                                                )}
+                                            </label>
+                                        )}
+                                    </div>
+                                    <label className="block text-xs font-medium text-stone-600">
+                                        Catatan <span className="font-normal text-stone-400">(opsional)</span>
+                                        <textarea
+                                            rows={2}
+                                            value={borrowingForm.data.notes}
+                                            onChange={(event) => borrowingForm.setData('notes', event.target.value)}
+                                            placeholder={
+                                                borrowingForm.data.movement_type === 'request'
+                                                    ? 'Keperluan permintaan'
+                                                    : 'Keperluan peminjaman'
+                                            }
+                                            className="mt-1.5 w-full rounded-xl border border-stone-200 px-3 py-2.5 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
+                                        />
+                                    </label>
+                                    {assets.every((asset) => asset.status !== 'available') && (
+                                        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                                            {borrowingForm.data.movement_type === 'request'
+                                                ? 'Belum ada aset yang tersedia untuk diminta.'
+                                                : 'Belum ada aset yang tersedia untuk dipinjam.'}
+                                        </p>
+                                    )}
+                                    <div className="flex justify-end gap-2 pt-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => setBorrowingModalOpen(false)}
+                                            className="rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-medium text-stone-600 hover:bg-stone-50"
+                                        >
+                                            Batal
+                                        </button>
+                                        <button
+                                            disabled={
+                                                borrowingForm.processing ||
+                                                assets.every((asset) => asset.status !== 'available')
+                                            }
+                                            className="rounded-xl bg-[#C5922E] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#9E701B] disabled:opacity-60"
+                                        >
+                                            {borrowingForm.processing
+                                                ? 'Mengirim…'
+                                                : borrowingForm.data.movement_type === 'request'
+                                                  ? 'Kirim permintaan'
+                                                  : 'Kirim peminjaman'}
+                                        </button>
+                                    </div>
+                                </form>
+                            </section>
+                        )}
                 </div>
             )}
             {qrOpen && (
