@@ -1,5 +1,5 @@
-pub mod assets;
 pub mod activity_logs;
+pub mod assets;
 pub mod auth;
 pub mod borrowings;
 pub mod categories;

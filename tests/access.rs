@@ -51,7 +51,14 @@ async fn activity_logs_are_scoped_by_viewer_role(app: Application) -> laravel::R
 
     record_activity(&ordinary, "Aktivitas user", "Aset", None, "Log user".to_string()).await?;
     record_activity(&admin, "Aktivitas admin", "Aset", None, "Log admin".to_string()).await?;
-    record_activity(&super_admin, "Aktivitas superadmin", "Aset", None, "Log superadmin".to_string()).await?;
+    record_activity(
+        &super_admin,
+        "Aktivitas superadmin",
+        "Aset",
+        None,
+        "Log superadmin".to_string(),
+    )
+    .await?;
 
     app.get("/activity-logs")
         .acting_as(&admin)

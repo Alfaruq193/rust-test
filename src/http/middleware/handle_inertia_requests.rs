@@ -24,19 +24,34 @@ impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
         let notifications = if let Some(user) = &user {
-            let mut loans = Borrowing::query()
-                .filter(Borrowing::movement_type.eq("loan"))
-                .filter(Borrowing::status.eq("pending"));
-            let mut requests = Borrowing::query()
-                .filter(Borrowing::movement_type.eq("request"))
-                .filter(Borrowing::status.eq("pending"));
-            if !user.can_manage_borrowings().await? {
-                loans = loans.filter(Borrowing::requested_by.eq(Some(user.id)));
-                requests = requests.filter(Borrowing::requested_by.eq(Some(user.id)));
-            }
+            let can_manage = user.can_manage_borrowings().await?;
+            let can_access_loans = user.can_view_borrowings().await? || user.can_create_borrowings().await?;
+            let can_access_requests = user.can_view_borrowings().await? || user.can_create_requests().await?;
+            let pending_loans = if can_access_loans {
+                let mut loans = Borrowing::query()
+                    .filter(Borrowing::movement_type.eq("loan"))
+                    .filter(Borrowing::status.eq("pending"));
+                if !can_manage {
+                    loans = loans.filter(Borrowing::requested_by.eq(Some(user.id)));
+                }
+                loans.count().await?
+            } else {
+                0
+            };
+            let pending_requests = if can_access_requests {
+                let mut requests = Borrowing::query()
+                    .filter(Borrowing::movement_type.eq("request"))
+                    .filter(Borrowing::status.eq("pending"));
+                if !can_manage {
+                    requests = requests.filter(Borrowing::requested_by.eq(Some(user.id)));
+                }
+                requests.count().await?
+            } else {
+                0
+            };
             NotificationView {
-                pending_loans: loans.count().await?,
-                pending_requests: requests.count().await?,
+                pending_loans,
+                pending_requests,
             }
         } else {
             NotificationView {

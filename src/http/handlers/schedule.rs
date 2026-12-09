@@ -8,10 +8,7 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
         return Err(laravel::abort(403));
     }
     let borrowings = if user.can_manage_borrowings().await? {
-        Borrowing::query()
-            .order_by(Borrowing::due_date.asc())
-            .get()
-            .await?
+        Borrowing::query().order_by(Borrowing::due_date.asc()).get().await?
     } else {
         Borrowing::query()
             .filter(Borrowing::requested_by.eq(Some(user.id)))

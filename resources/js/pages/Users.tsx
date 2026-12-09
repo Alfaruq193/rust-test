@@ -254,7 +254,9 @@ export default function Users({
                                     className="h-10 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm"
                                 >
                                     <option value="user">User</option>
-                                    <option value="admin">Admin</option>
+                                    {(auth?.role === 'super_admin' || auth?.role === 'admin') && (
+                                        <option value="admin">Admin</option>
+                                    )}
                                     {auth?.role === 'super_admin' && <option value="super_admin">SuperAdmin</option>}
                                 </select>
                                 {editForm.errors.role && (
@@ -327,7 +329,9 @@ export default function Users({
                                     className="h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm"
                                 >
                                     <option value="user">User</option>
-                                    <option value="admin">Admin</option>
+                                    {(auth?.role === 'super_admin' || auth?.role === 'admin') && (
+                                        <option value="admin">Admin</option>
+                                    )}
                                     {auth?.role === 'super_admin' && <option value="super_admin">SuperAdmin</option>}
                                 </select>
                             </div>

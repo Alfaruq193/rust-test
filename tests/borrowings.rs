@@ -124,3 +124,45 @@ async fn asset_requests_are_stored_separately_from_loans(app: Application) -> la
     );
     Ok(())
 }
+
+#[laravel::test]
+async fn borrowing_rejects_due_date_before_borrowed_at(app: Application) -> laravel::Result<()> {
+    let borrower = create!(User {
+        name: "Date Check User",
+        ite_id: "ITE-DATE-CHECK",
+        email: "date-check@example.test",
+        role: "user",
+        password: "password",
+    })
+    .await?;
+    let asset = create!(Asset {
+        asset_code: "AST-DATE-CHECK",
+        name: "Date Check Laptop",
+        category: "Laptop",
+        unit: "Unit",
+        serial_number: None::<String>,
+        status: "available",
+        location: None::<String>,
+    })
+    .await?;
+
+    app.post("/borrowings")
+        .acting_as(&borrower)
+        .json(json!({
+            "asset_id": asset.id,
+            "borrower_name": "Date Check User",
+            "borrowed_at": "2026-12-10T10:00:00.000Z",
+            "due_date": "2026-12-09T23:59:59.000Z",
+        }))
+        .await
+        .assert_status(422);
+
+    assert_eq!(
+        Borrowing::query()
+            .filter(Borrowing::asset_id.eq(asset.id))
+            .count()
+            .await?,
+        0
+    );
+    Ok(())
+}

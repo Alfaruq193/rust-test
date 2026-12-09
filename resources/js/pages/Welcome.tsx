@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, router, useForm, usePage } from '@inertiajs/react';
 import Sidebar from '../components/Sidebar';
 import Topbar from '../components/Topbar';
@@ -44,6 +44,12 @@ function localDateTimeValue() {
     return now.toISOString().slice(0, 16);
 }
 
+function toIsoOrRaw(value: string) {
+    if (!value) return '';
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
+
 interface DashboardProps {
     assets?: Asset[];
     borrowings?: Borrowing[];
@@ -60,6 +66,7 @@ interface DashboardProps {
 export default function Welcome({ assets = [], borrowings = [], categories = [], units = [], stats }: DashboardProps) {
     const { auth } = usePage<{ auth: { name: string; role: string; permissions?: string[] } | null }>().props;
     const canManageAssets = can(auth, 'manage_assets');
+    const canManageCategories = can(auth, 'manage_categories');
     const canManageBorrowings = can(auth, 'manage_borrowings');
     const canCreateBorrowings = can(auth, 'create_borrowings');
     const canCreateRequests = can(auth, 'create_requests');
@@ -68,6 +75,8 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
     const [qrOpen, setQrOpen] = useState(false);
     const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
     const [cameraError, setCameraError] = useState('');
+    const qrSessionRef = useRef(0);
+    const cameraStreamRef = useRef<MediaStream | null>(null);
     const [assetSearch, setAssetSearch] = useState('');
     const [calendarMonth, setCalendarMonth] = useState(() => {
         const today = new Date();
@@ -158,7 +167,19 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
             : Math.round((matching.filter((asset) => asset.status === 'borrowed').length / matching.length) * 100);
     };
 
+    useEffect(() => {
+        return () => {
+            qrSessionRef.current += 1;
+            cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+            cameraStreamRef.current = null;
+        };
+    }, []);
+
     const startQrScan = async () => {
+        const session = ++qrSessionRef.current;
+        cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+        cameraStreamRef.current = null;
+        setCameraStream(null);
         setCameraError('');
         setQrOpen(true);
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -170,8 +191,14 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                 video: { facingMode: { ideal: 'environment' } },
                 audio: false,
             });
+            if (session !== qrSessionRef.current) {
+                stream.getTracks().forEach((track) => track.stop());
+                return;
+            }
+            cameraStreamRef.current = stream;
             setCameraStream(stream);
         } catch (error) {
+            if (session !== qrSessionRef.current) return;
             const name = error instanceof DOMException ? error.name : '';
             setCameraError(
                 name === 'NotAllowedError'
@@ -184,7 +211,9 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
     };
 
     const closeQrScan = () => {
-        cameraStream?.getTracks().forEach((track) => track.stop());
+        qrSessionRef.current += 1;
+        cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+        cameraStreamRef.current = null;
         setCameraStream(null);
         setQrOpen(false);
     };
@@ -194,10 +223,10 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
             const code = value.trim();
             const asset = assets.find((item) => code === item.asset_code || code.includes(item.asset_code));
             setAssetSearch(asset?.asset_code ?? code);
-            setCameraStream((stream) => {
-                stream?.getTracks().forEach((track) => track.stop());
-                return null;
-            });
+            qrSessionRef.current += 1;
+            cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+            cameraStreamRef.current = null;
+            setCameraStream(null);
             setQrOpen(false);
         },
         [assets],
@@ -238,7 +267,7 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
         event.preventDefault();
         const route = borrowingForm.data.movement_type === 'request' ? '/requests' : '/borrowings';
         borrowingForm.transform((data) => {
-            const borrowedAtIso = new Date(data.borrowed_at).toISOString();
+            const borrowedAtIso = toIsoOrRaw(data.borrowed_at);
             if (data.movement_type === 'request') {
                 const { due_date: _unusedDueDate, ...rest } = data;
                 return {
@@ -249,7 +278,7 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
             return {
                 ...data,
                 borrowed_at: borrowedAtIso,
-                due_date: new Date(`${data.due_date}T23:59:59`).toISOString(),
+                due_date: toIsoOrRaw(data.due_date ? `${data.due_date}T23:59:59` : ''),
             };
         });
         borrowingForm.post(route, {
@@ -836,7 +865,7 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                             </div>
                                             <div className="flex shrink-0 items-center gap-2">
                                                 <span
-                                                    className={`rounded-md px-2.5 py-1 text-[10px] font-semibold ${asset.status === 'available' ? 'bg-emerald-50 text-emerald-700' : asset.status === 'borrowed' ? 'bg-[#F5E8C7] text-[#7D5610]' : 'bg-rose-50 text-rose-700'}`}
+                                                    className={`rounded-md px-2.5 py-1 text-[10px] font-semibold ${asset.status === 'available' ? 'bg-emerald-50 text-emerald-700' : asset.status === 'borrowed' ? 'bg-[#F5E8C7] text-[#7D5610]' : asset.status === 'pending' ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700'}`}
                                                 >
                                                     {asset.status === 'available'
                                                         ? 'Tersedia'
@@ -1058,25 +1087,26 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                 <div className="grid gap-4 sm:grid-cols-2">
                                     <label className="block text-xs font-medium text-stone-600">
                                         Kategori
-                                        <select
+                                        <input
                                             required
+                                            maxLength={100}
+                                            list="dashboard-asset-category-options"
                                             value={assetForm.data.category}
                                             onChange={(event) => assetForm.setData('category', event.target.value)}
+                                            placeholder="Pilih atau ketik kategori"
                                             className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
-                                        >
-                                            <option value="">Pilih kategori</option>
+                                        />
+                                        <datalist id="dashboard-asset-category-options">
                                             {categories.map((category) => (
-                                                <option key={category.id} value={category.name}>
-                                                    {category.name}
-                                                </option>
+                                                <option key={category.id} value={category.name} />
                                             ))}
-                                        </select>
-                                        {categories.length === 0 && (
+                                        </datalist>
+                                        {categories.length === 0 && canManageCategories && (
                                             <Link
                                                 href="/categories"
                                                 className="mt-1.5 inline-block text-[11px] font-semibold text-[#9E701B]"
                                             >
-                                                Buat master kategori terlebih dahulu
+                                                Kelola master kategori
                                             </Link>
                                         )}
                                         {assetForm.errors.category && (
@@ -1111,12 +1141,14 @@ export default function Welcome({ assets = [], borrowings = [], categories = [],
                                                     placeholder="Contoh: Unit, Pcs, Set"
                                                     className="mt-1.5 h-11 w-full rounded-xl border border-stone-200 px-3 text-sm outline-none focus:border-[#C5922E] focus:ring-4 focus:ring-[#C5922E]/10"
                                                 />
-                                                <Link
-                                                    href="/categories"
-                                                    className="mt-1.5 inline-block text-[11px] font-semibold text-[#9E701B]"
-                                                >
-                                                    Buat master satuan terlebih dahulu
-                                                </Link>
+                                                {canManageCategories && (
+                                                    <Link
+                                                        href="/categories"
+                                                        className="mt-1.5 inline-block text-[11px] font-semibold text-[#9E701B]"
+                                                    >
+                                                        Buat master satuan terlebih dahulu
+                                                    </Link>
+                                                )}
                                             </>
                                         )}
                                         {assetForm.errors.unit && (

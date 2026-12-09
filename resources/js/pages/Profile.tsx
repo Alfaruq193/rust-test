@@ -8,7 +8,7 @@ export default function Profile({ user }: { user: ProfileUser }) {
     const role = user.role === 'super_admin' ? 'SuperAdmin' : user.role === 'admin' ? 'Admin' : 'User';
     return (
         <PageFrame
-            active="settings"
+            active="profile"
             title="Edit Profil"
             description="Perbarui informasi akun dan kata sandi yang digunakan untuk masuk."
         >

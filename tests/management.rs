@@ -114,10 +114,7 @@ async fn users_can_update_their_profile(app: Application) -> laravel::Result<()>
         .assert_redirect();
 
     app.post("/login")
-        .form([
-            ("ite_id", "ITE-PROFILE-UPDATED"),
-            ("password", "new-password-123"),
-        ])
+        .form([("ite_id", "ITE-PROFILE-UPDATED"), ("password", "new-password-123")])
         .await
         .assert_redirect_to("/");
     Ok(())
@@ -164,9 +161,7 @@ async fn super_admin_can_create_accounts_and_cannot_remove_the_last_super_admin(
 }
 
 #[laravel::test]
-async fn deleting_a_user_keeps_borrowing_history_and_protects_super_admins(
-    app: Application,
-) -> laravel::Result<()> {
+async fn deleting_a_user_keeps_borrowing_history_and_protects_super_admins(app: Application) -> laravel::Result<()> {
     let super_admin = create!(User {
         name: "Delete Manager",
         ite_id: "ITE-DELETE-MANAGER",
@@ -434,16 +429,58 @@ async fn unit_categories_sync_with_assets_and_block_deletion_when_in_use(app: Ap
         .await
         .assert_redirect();
 
-    app.assert_database_has(
-        "assets",
-        json!({ "asset_code": "AST-UNIT-001", "unit": "Unit Kerja" }),
-    )
-    .await;
+    app.assert_database_has("assets", json!({ "asset_code": "AST-UNIT-001", "unit": "Unit Kerja" }))
+        .await;
 
     app.delete(format!("/units/{}", unit.id))
         .acting_as(&admin)
         .await
         .assert_status(409);
 
+    Ok(())
+}
+
+#[laravel::test]
+async fn active_or_pending_assets_cannot_be_deleted(app: Application) -> laravel::Result<()> {
+    let admin = create!(User {
+        name: "Delete Guard Admin",
+        ite_id: "ITE-DEL-GUARD",
+        email: "del-guard@example.test",
+        role: "admin",
+        password: "password",
+    })
+    .await?;
+    let borrowed = create!(Asset {
+        asset_code: "AST-DEL-BORROWED",
+        name: "Borrowed Asset",
+        category: "Laptop",
+        unit: "Unit",
+        serial_number: None::<String>,
+        status: "borrowed",
+        location: None::<String>,
+    })
+    .await?;
+    let pending = create!(Asset {
+        asset_code: "AST-DEL-PENDING",
+        name: "Pending Asset",
+        category: "Laptop",
+        unit: "Unit",
+        serial_number: None::<String>,
+        status: "pending",
+        location: None::<String>,
+    })
+    .await?;
+
+    app.delete(format!("/assets/{}", borrowed.id))
+        .acting_as(&admin)
+        .await
+        .assert_status(409);
+    app.delete(format!("/assets/{}", pending.id))
+        .acting_as(&admin)
+        .await
+        .assert_status(409);
+
+    assert!(Asset::find(borrowed.id).await?.is_some());
+    assert!(Asset::find(pending.id).await?.is_some());
     Ok(())
 }

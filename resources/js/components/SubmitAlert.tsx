@@ -22,9 +22,8 @@ function successMessage(submission: Submission): string {
     if (/^\/assets\/\d+$/.test(path) && method === 'put') return `Perubahan aset “${assetName}” berhasil disimpan.`;
     if (/^\/assets\/\d+$/.test(path) && method === 'delete')
         return name || value(data, 'asset_code') ? `Aset “${assetName}” berhasil dihapus.` : 'Aset berhasil dihapus.';
-    if (path.endsWith('/maintenance'))
-        return `Aset ${path.match(/\/assets\/(\d+)/)?.[1] ?? ''} ditandai untuk maintenance.`;
-    if (path.endsWith('/available')) return `Aset ${path.match(/\/assets\/(\d+)/)?.[1] ?? ''} ditandai tersedia.`;
+    if (path.endsWith('/maintenance')) return 'Status maintenance aset berhasil diperbarui.';
+    if (path.endsWith('/available')) return 'Status ketersediaan aset berhasil diperbarui.';
     if (path === '/categories' && method === 'post') return `Kategori “${name}” berhasil ditambahkan.`;
     if (/^\/categories\/\d+$/.test(path) && method === 'put') return `Kategori berhasil diubah menjadi “${name}”.`;
     if (/^\/categories\/\d+$/.test(path) && method === 'delete') return 'Kategori berhasil dihapus.';
@@ -68,8 +67,10 @@ function failureMessage(submission: Submission | undefined, status: number): str
         return 'Kategori masih digunakan oleh aset sehingga tidak dapat dihapus.';
     if (status === 409 && submission?.path.startsWith('/units/'))
         return 'Satuan masih digunakan oleh aset sehingga tidak dapat dihapus.';
-    if (status === 409 && submission?.path.startsWith('/assets/'))
-        return 'Aset memiliki riwayat peminjaman sehingga tidak dapat dihapus.';
+    if (status === 409 && submission?.path.startsWith('/assets/') && submission.method === 'delete')
+        return 'Aset sedang dipinjam atau menunggu persetujuan sehingga tidak dapat dihapus.';
+    if (status === 409 && (submission?.path.endsWith('/maintenance') || submission?.path.endsWith('/available')))
+        return 'Status aset sudah berubah. Muat ulang halaman lalu coba lagi.';
     if (status === 409) return 'Data berubah atau bertentangan dengan kondisi saat ini. Muat ulang lalu coba lagi.';
     if (status === 404) return 'Data yang diminta tidak ditemukan.';
     return `Gagal memproses ${actionSubject(submission)} (HTTP ${status}). Coba lagi.`;
@@ -118,18 +119,24 @@ export default function SubmitAlert() {
                         : `Gagal memproses ${actionSubject(submission)}. Periksa kembali data yang kamu masukkan.`,
             });
         });
+        const popLatestSubmission = (): Submission | undefined => {
+            const keys = [...submissions.keys()];
+            const latestKey = keys[keys.length - 1];
+            if (!latestKey) return undefined;
+            const latest = submissions.get(latestKey);
+            submissions.delete(latestKey);
+            activeSubmission = submissions.size > 0;
+            return latest;
+        };
+
         const removeHttpError = router.on('httpException', (event) => {
             if (!activeSubmission) return;
-            const submission = submissions.values().next().value as Submission | undefined;
-            activeSubmission = false;
-            submissions.clear();
+            const submission = popLatestSubmission();
             show({ type: 'error', message: failureMessage(submission, event.detail.response.status) });
         });
         const removeNetworkError = router.on('networkError', () => {
             if (!activeSubmission) return;
-            const submission = submissions.values().next().value as Submission | undefined;
-            activeSubmission = false;
-            submissions.clear();
+            const submission = popLatestSubmission();
             show({
                 type: 'error',
                 message: `Tidak dapat menyimpan ${actionSubject(submission)}. Periksa koneksi lalu coba lagi.`,

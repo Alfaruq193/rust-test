@@ -12,6 +12,7 @@ type SidebarSection =
     | 'reports'
     | 'activity_logs'
     | 'settings'
+    | 'profile'
     | 'categories'
     | 'users';
 
@@ -21,7 +22,7 @@ const items = [
         label: 'Dashboard',
         href: '/',
         icon: (
-            <path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
+            <path d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z" />
         ),
     },
     {
@@ -184,7 +185,7 @@ export default function Sidebar({ active }: { active: SidebarSection }) {
                         <div className="mt-1 rounded-xl border border-white/25 bg-[#7D5610]/20 p-2">
                             <Link
                                 href="/profile"
-                                className="flex min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-white/10"
+                                className={`flex min-w-0 items-center gap-2 rounded-lg px-1 py-0.5 transition ${active === 'profile' ? 'bg-white/20 ring-1 ring-white/40' : 'hover:bg-white/10'}`}
                             >
                                 <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#FBF5E6] text-[11px] font-bold uppercase text-[#7D5610] ring-2 ring-white/30">
                                     {auth?.name?.slice(0, 2) ?? 'CP'}
@@ -227,7 +228,12 @@ export default function Sidebar({ active }: { active: SidebarSection }) {
                         </div>
                     ) : (
                         <>
-                            <Link href="/profile" title="Profil" aria-label="Profil" className={buttonClass(false)}>
+                            <Link
+                                href="/profile"
+                                title="Profil"
+                                aria-label="Profil"
+                                className={buttonClass(active === 'profile')}
+                            >
                                 <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FBF5E6] text-[10px] font-bold uppercase text-[#7D5610]">
                                     {auth?.name?.slice(0, 2) ?? 'CP'}
                                 </span>

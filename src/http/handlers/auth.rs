@@ -26,11 +26,7 @@ pub async fn authenticate(auth: Auth<User>, Valid(form): Valid<LoginForm>) -> la
     auth.attempt(&form.ite_id, &form.password)
         .remember(form.remember)
         .await?;
-    if let Some(user) = User::query()
-        .filter(User::ite_id.eq(form.ite_id))
-        .first()
-        .await?
-    {
+    if let Some(user) = User::query().filter(User::ite_id.eq(form.ite_id)).first().await? {
         record_activity(
             &user,
             "Login",
@@ -88,11 +84,7 @@ pub async fn update_profile(user: Authenticated<User>, Valid(input): Valid<Profi
     let Some(mut user) = User::find(user.id).await? else {
         return Err(laravel::abort(404));
     };
-    let mut update = user
-        .update()
-        .name(input.name)
-        .ite_id(input.ite_id)
-        .email(input.email);
+    let mut update = user.update().name(input.name).ite_id(input.ite_id).email(input.email);
     if let Some(password) = input.password {
         update = update.password(password);
     }

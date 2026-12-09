@@ -1,7 +1,9 @@
 use laravel::auth::Authenticated;
+use laravel::db;
 use laravel::inertia::{self, Page, props};
 use laravel::model::{create, update};
 use laravel::prelude::*;
+use laravel::validation::ValidatesRequest;
 
 use crate::models::{Asset, Borrowing, User, activity_log::record_activity};
 
@@ -28,7 +30,6 @@ pub async fn index(user: Authenticated<User>) -> laravel::Result<Page> {
 }
 
 #[laravel::input(fills = Borrowing)]
-#[validate(anyone)]
 pub struct StoreBorrowing {
     #[validate(required, exists(Asset::id))]
     pub asset_id: u64,
@@ -38,14 +39,22 @@ pub struct StoreBorrowing {
     pub department: Option<String>,
     #[validate(required)]
     pub borrowed_at: laravel::time::Timestamp,
-    #[validate(required)]
+    #[validate(required, after_or_equal(borrowed_at))]
     pub due_date: laravel::time::Timestamp,
     #[validate(max_length(2000))]
     pub notes: Option<String>,
 }
 
+impl ValidatesRequest for StoreBorrowing {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        let Some(user) = request.user::<User>().await? else {
+            return Ok(false);
+        };
+        user.can_create_borrowings().await
+    }
+}
+
 #[laravel::input]
-#[validate(anyone)]
 pub struct StoreRequest {
     #[validate(required, exists(Asset::id))]
     pub asset_id: u64,
@@ -55,9 +64,19 @@ pub struct StoreRequest {
     pub department: Option<String>,
     #[validate(required)]
     pub borrowed_at: laravel::time::Timestamp,
+    #[validate(after_or_equal(borrowed_at))]
     pub due_date: Option<laravel::time::Timestamp>,
     #[validate(max_length(2000))]
     pub notes: Option<String>,
+}
+
+impl ValidatesRequest for StoreRequest {
+    async fn authorize(request: &Request) -> laravel::Result<bool> {
+        let Some(user) = request.user::<User>().await? else {
+            return Ok(false);
+        };
+        user.can_create_requests().await
+    }
 }
 
 pub async fn store(user: Authenticated<User>, Valid(input): Valid<StoreBorrowing>) -> laravel::Result<Redirect> {
@@ -67,10 +86,7 @@ pub async fn store(user: Authenticated<User>, Valid(input): Valid<StoreBorrowing
     store_movement((*user).clone(), input, "loan").await
 }
 
-pub async fn store_request(
-    user: Authenticated<User>,
-    Valid(input): Valid<StoreRequest>,
-) -> laravel::Result<Redirect> {
+pub async fn store_request(user: Authenticated<User>, Valid(input): Valid<StoreRequest>) -> laravel::Result<Redirect> {
     if !user.can_create_requests().await? {
         return Err(laravel::abort(403));
     }
@@ -85,121 +101,207 @@ pub async fn store_request(
     store_movement((*user).clone(), borrowing_input, "request").await
 }
 
-async fn store_movement(
-    user: User,
-    input: StoreBorrowing,
-    movement_type: &'static str,
-) -> laravel::Result<Redirect> {
-    let Some(mut asset) = Asset::find(input.asset_id).await? else {
-        return Err(laravel::abort(404));
-    };
-    if asset.status != "available" {
-        return Err(laravel::abort(409));
-    }
+async fn store_movement(user: User, input: StoreBorrowing, movement_type: &'static str) -> laravel::Result<Redirect> {
+    db::transaction(async |_| {
+        let Some(mut asset) = Asset::query()
+            .filter(Asset::id.eq(input.asset_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            return Err(laravel::abort(404));
+        };
+        if asset.status != "available" {
+            return Err(laravel::abort(409));
+        }
 
-    let borrower_name = if user.role == "user" {
-        user.name.clone()
-    } else {
-        input.borrower_name.clone()
-    };
-    let borrowed_at = input.borrowed_at;
-    let movement = create!(Borrowing {
-        requested_by: Some(user.id),
-        borrower_name,
-        movement_type,
-        borrowed_at,
-        status: "pending",
-        ..input
+        let borrower_name = if user.role == "user" {
+            user.name.clone()
+        } else {
+            input.borrower_name.clone()
+        };
+        let borrowed_at = input.borrowed_at;
+        let movement = create!(Borrowing {
+            requested_by: Some(user.id),
+            borrower_name,
+            movement_type,
+            borrowed_at,
+            status: "pending",
+            ..input
+        })
+        .await?;
+        update!(asset { status: "pending" }).await?;
+        let activity_type = if movement_type == "request" {
+            "Permintaan"
+        } else {
+            "Peminjaman"
+        };
+        record_activity(
+            &user,
+            if movement_type == "request" {
+                "Permintaan diajukan"
+            } else {
+                "Peminjaman diajukan"
+            },
+            activity_type,
+            Some(movement.id),
+            format!(
+                "{} mengajukan {} untuk aset {} ({}).",
+                user.name,
+                activity_type.to_lowercase(),
+                asset.name,
+                asset.asset_code
+            ),
+        )
+        .await?;
+        Ok(())
     })
     .await?;
-    update!(asset { status: "pending" }).await?;
-    let activity_type = if movement_type == "request" { "Permintaan" } else { "Peminjaman" };
-    record_activity(
-        &user,
-        if movement_type == "request" { "Permintaan diajukan" } else { "Peminjaman diajukan" },
-        activity_type,
-        Some(movement.id),
-        format!("{} mengajukan {} untuk aset {} ({}).", user.name, activity_type.to_lowercase(), asset.name, asset.asset_code),
-    )
-    .await?;
 
     Ok(Redirect::back())
 }
 
-pub async fn approve(user: Authenticated<User>, mut borrowing: Borrowing) -> laravel::Result<Redirect> {
+pub async fn approve(user: Authenticated<User>, borrowing: Borrowing) -> laravel::Result<Redirect> {
     if !user.can_manage_borrowings().await? {
         return Err(laravel::abort(403));
     }
-    if borrowing.status != "pending" {
-        return Err(laravel::abort(409));
-    }
-    let mut asset = Asset::find(borrowing.asset_id).await?;
-    update!(borrowing { status: "borrowed" }).await?;
-    if let Some(asset) = &mut asset {
-        update!(asset { status: "borrowed" }).await?;
-    }
-    let activity_type = if borrowing.movement_type == "request" { "Permintaan" } else { "Peminjaman" };
-    record_activity(
-        &user,
-        "Transaksi disetujui",
-        activity_type,
-        Some(borrowing.id),
-        format!("{} untuk aset ID {} disetujui.", activity_type, borrowing.asset_id),
-    )
-    .await?;
-
-    Ok(Redirect::back())
-}
-
-pub async fn reject(user: Authenticated<User>, mut borrowing: Borrowing) -> laravel::Result<Redirect> {
-    if !user.can_manage_borrowings().await? {
-        return Err(laravel::abort(403));
-    }
-    if borrowing.status != "pending" {
-        return Err(laravel::abort(409));
-    }
-    let mut asset = Asset::find(borrowing.asset_id).await?;
-    update!(borrowing { status: "rejected" }).await?;
-    if let Some(asset) = &mut asset {
-        update!(asset { status: "available" }).await?;
-    }
-    let activity_type = if borrowing.movement_type == "request" { "Permintaan" } else { "Peminjaman" };
-    record_activity(
-        &user,
-        "Transaksi ditolak",
-        activity_type,
-        Some(borrowing.id),
-        format!("{} untuk aset ID {} ditolak.", activity_type, borrowing.asset_id),
-    )
-    .await?;
-
-    Ok(Redirect::back())
-}
-
-pub async fn return_asset(user: Authenticated<User>, mut borrowing: Borrowing) -> laravel::Result<Redirect> {
-    if !user.can_manage_borrowings().await? {
-        return Err(laravel::abort(403));
-    }
-    if borrowing.status != "borrowed" {
-        return Err(laravel::abort(409));
-    }
-    let mut asset = Asset::find(borrowing.asset_id).await?;
-    update!(borrowing {
-        status: "returned",
-        returned_at: Some(laravel::now())
+    let borrowing_id = borrowing.id;
+    db::transaction(async |_| {
+        let Some(mut borrowing) = Borrowing::query()
+            .filter(Borrowing::id.eq(borrowing_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            return Err(laravel::abort(404));
+        };
+        if borrowing.status != "pending" {
+            return Err(laravel::abort(409));
+        }
+        let mut asset = Asset::query()
+            .filter(Asset::id.eq(borrowing.asset_id))
+            .lock_for_update()
+            .first()
+            .await?;
+        update!(borrowing { status: "borrowed" }).await?;
+        if let Some(asset) = &mut asset {
+            update!(asset { status: "borrowed" }).await?;
+        }
+        let activity_type = if borrowing.movement_type == "request" {
+            "Permintaan"
+        } else {
+            "Peminjaman"
+        };
+        record_activity(
+            &user,
+            "Transaksi disetujui",
+            activity_type,
+            Some(borrowing.id),
+            format!("{} untuk aset ID {} disetujui.", activity_type, borrowing.asset_id),
+        )
+        .await?;
+        Ok(())
     })
     .await?;
-    if let Some(asset) = &mut asset {
-        update!(asset { status: "available" }).await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn reject(user: Authenticated<User>, borrowing: Borrowing) -> laravel::Result<Redirect> {
+    if !user.can_manage_borrowings().await? {
+        return Err(laravel::abort(403));
     }
-    let activity_type = if borrowing.movement_type == "request" { "Permintaan" } else { "Peminjaman" };
-    record_activity(
-        &user,
-        if borrowing.movement_type == "request" { "Permintaan diselesaikan" } else { "Aset dikembalikan" },
-        activity_type,
-        Some(borrowing.id),
-        format!("{} untuk aset ID {} selesai.", activity_type, borrowing.asset_id),
-    )
+    let borrowing_id = borrowing.id;
+    db::transaction(async |_| {
+        let Some(mut borrowing) = Borrowing::query()
+            .filter(Borrowing::id.eq(borrowing_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            return Err(laravel::abort(404));
+        };
+        if borrowing.status != "pending" {
+            return Err(laravel::abort(409));
+        }
+        let mut asset = Asset::query()
+            .filter(Asset::id.eq(borrowing.asset_id))
+            .lock_for_update()
+            .first()
+            .await?;
+        update!(borrowing { status: "rejected" }).await?;
+        if let Some(asset) = &mut asset {
+            update!(asset { status: "available" }).await?;
+        }
+        let activity_type = if borrowing.movement_type == "request" {
+            "Permintaan"
+        } else {
+            "Peminjaman"
+        };
+        record_activity(
+            &user,
+            "Transaksi ditolak",
+            activity_type,
+            Some(borrowing.id),
+            format!("{} untuk aset ID {} ditolak.", activity_type, borrowing.asset_id),
+        )
+        .await?;
+        Ok(())
+    })
+    .await?;
+
+    Ok(Redirect::back())
+}
+
+pub async fn return_asset(user: Authenticated<User>, borrowing: Borrowing) -> laravel::Result<Redirect> {
+    if !user.can_manage_borrowings().await? {
+        return Err(laravel::abort(403));
+    }
+    let borrowing_id = borrowing.id;
+    db::transaction(async |_| {
+        let Some(mut borrowing) = Borrowing::query()
+            .filter(Borrowing::id.eq(borrowing_id))
+            .lock_for_update()
+            .first()
+            .await?
+        else {
+            return Err(laravel::abort(404));
+        };
+        if borrowing.status != "borrowed" {
+            return Err(laravel::abort(409));
+        }
+        let mut asset = Asset::query()
+            .filter(Asset::id.eq(borrowing.asset_id))
+            .lock_for_update()
+            .first()
+            .await?;
+        update!(borrowing {
+            status: "returned",
+            returned_at: Some(laravel::now())
+        })
+        .await?;
+        if let Some(asset) = &mut asset {
+            update!(asset { status: "available" }).await?;
+        }
+        let activity_type = if borrowing.movement_type == "request" {
+            "Permintaan"
+        } else {
+            "Peminjaman"
+        };
+        record_activity(
+            &user,
+            if borrowing.movement_type == "request" {
+                "Permintaan diselesaikan"
+            } else {
+                "Aset dikembalikan"
+            },
+            activity_type,
+            Some(borrowing.id),
+            format!("{} untuk aset ID {} selesai.", activity_type, borrowing.asset_id),
+        )
+        .await?;
+        Ok(())
+    })
     .await?;
 
     Ok(Redirect::back())

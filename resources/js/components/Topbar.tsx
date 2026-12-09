@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, router, usePage } from '@inertiajs/react';
 import BrandLogo from './BrandLogo';
+import { can, type AuthUser } from '../permissions';
 
 export type TopbarSection =
     | 'dashboard'
@@ -11,6 +12,7 @@ export type TopbarSection =
     | 'reports'
     | 'activity_logs'
     | 'settings'
+    | 'profile'
     | 'categories'
     | 'users';
 
@@ -21,7 +23,7 @@ interface TopbarProps {
 
 interface SharedProps {
     [key: string]: unknown;
-    auth: { id: number; name: string; role: string } | null;
+    auth: (AuthUser & { id: number; name: string }) | null;
     notifications?: { pending_loans: number; pending_requests: number };
 }
 
@@ -30,6 +32,11 @@ export default function Topbar({ tone = 'light' }: TopbarProps) {
     const { url } = usePage();
     const gold = tone === 'gold';
     const roleLabel = auth?.role === 'super_admin' ? 'SuperAdmin' : auth?.role === 'admin' ? 'Admin' : 'User';
+    const canViewAssets = can(auth, 'view_assets') || can(auth, 'manage_assets');
+    const canAccessBorrowings =
+        can(auth, 'view_borrowings') || can(auth, 'create_borrowings') || can(auth, 'manage_borrowings');
+    const canAccessRequests =
+        can(auth, 'view_borrowings') || can(auth, 'create_requests') || can(auth, 'manage_borrowings');
     const [search, setSearch] = useState('');
     const [now, setNow] = useState(() => new Date());
     const [notificationOpen, setNotificationOpen] = useState(false);
@@ -68,28 +75,30 @@ export default function Topbar({ tone = 'light' }: TopbarProps) {
                     <BrandLogo inverted={gold} compact />
                 </Link>
 
-                <form onSubmit={searchAssets} role="search" className="min-w-[150px] flex-1 sm:max-w-md">
-                    <label className="relative block">
-                        <span className="sr-only">Cari aset</span>
-                        <svg
-                            className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            viewBox="0 0 24 24"
-                            aria-hidden="true"
-                        >
-                            <circle cx="11" cy="11" r="7" />
-                            <path d="m20 20-4-4" strokeLinecap="round" />
-                        </svg>
-                        <input
-                            value={search}
-                            onChange={(event) => setSearch(event.target.value)}
-                            placeholder="Cari aset..."
-                            className="h-10 w-full rounded-xl border border-white/60 bg-white/95 pl-9 pr-3 text-xs text-stone-800 outline-none placeholder:text-stone-400 focus:border-white focus:ring-4 focus:ring-white/20"
-                        />
-                    </label>
-                </form>
+                {canViewAssets && (
+                    <form onSubmit={searchAssets} role="search" className="min-w-[150px] flex-1 sm:max-w-md">
+                        <label className="relative block">
+                            <span className="sr-only">Cari aset</span>
+                            <svg
+                                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="1.8"
+                                viewBox="0 0 24 24"
+                                aria-hidden="true"
+                            >
+                                <circle cx="11" cy="11" r="7" />
+                                <path d="m20 20-4-4" strokeLinecap="round" />
+                            </svg>
+                            <input
+                                value={search}
+                                onChange={(event) => setSearch(event.target.value)}
+                                placeholder="Cari aset..."
+                                className="h-10 w-full rounded-xl border border-white/60 bg-white/95 pl-9 pr-3 text-xs text-stone-800 outline-none placeholder:text-stone-400 focus:border-white focus:ring-4 focus:ring-white/20"
+                            />
+                        </label>
+                    </form>
+                )}
 
                 <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
                     <div
@@ -152,26 +161,30 @@ export default function Topbar({ tone = 'light' }: TopbarProps) {
                                     </p>
                                 </div>
                                 <div className="p-2">
-                                    <Link
-                                        href="/borrowings?status=pending"
-                                        onClick={() => setNotificationOpen(false)}
-                                        className="flex items-center justify-between rounded-xl px-3 py-2.5 text-xs transition hover:bg-[#FAF9F6]"
-                                    >
-                                        <span>Peminjaman baru</span>
-                                        <span className="rounded-full bg-[#FBF5E6] px-2 py-1 font-semibold text-[#7D5610]">
-                                            {notifications.pending_loans}
-                                        </span>
-                                    </Link>
-                                    <Link
-                                        href="/requests?status=pending"
-                                        onClick={() => setNotificationOpen(false)}
-                                        className="flex items-center justify-between rounded-xl px-3 py-2.5 text-xs transition hover:bg-[#FAF9F6]"
-                                    >
-                                        <span>Permintaan aset</span>
-                                        <span className="rounded-full bg-[#FBF5E6] px-2 py-1 font-semibold text-[#7D5610]">
-                                            {notifications.pending_requests}
-                                        </span>
-                                    </Link>
+                                    {canAccessBorrowings && (
+                                        <Link
+                                            href="/borrowings?status=pending"
+                                            onClick={() => setNotificationOpen(false)}
+                                            className="flex items-center justify-between rounded-xl px-3 py-2.5 text-xs transition hover:bg-[#FAF9F6]"
+                                        >
+                                            <span>Peminjaman baru</span>
+                                            <span className="rounded-full bg-[#FBF5E6] px-2 py-1 font-semibold text-[#7D5610]">
+                                                {notifications.pending_loans}
+                                            </span>
+                                        </Link>
+                                    )}
+                                    {canAccessRequests && (
+                                        <Link
+                                            href="/requests?status=pending"
+                                            onClick={() => setNotificationOpen(false)}
+                                            className="flex items-center justify-between rounded-xl px-3 py-2.5 text-xs transition hover:bg-[#FAF9F6]"
+                                        >
+                                            <span>Permintaan aset</span>
+                                            <span className="rounded-full bg-[#FBF5E6] px-2 py-1 font-semibold text-[#7D5610]">
+                                                {notifications.pending_requests}
+                                            </span>
+                                        </Link>
+                                    )}
                                     {notificationCount === 0 && (
                                         <p className="px-3 py-3 text-center text-xs text-stone-400">
                                             Tidak ada aktivitas yang menunggu.

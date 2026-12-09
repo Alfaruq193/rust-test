@@ -27,6 +27,12 @@ function localDateTimeValue() {
     return now.toISOString().slice(0, 16);
 }
 
+function toIsoOrRaw(value: string) {
+    if (!value) return '';
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
+}
+
 export default function Requests({ requests = [], assets = [] }: { requests?: AssetRequest[]; assets?: Asset[] }) {
     const { auth } = usePage<{ auth: (AuthUser & { name?: string }) | null }>().props;
     const canManage = can(auth, 'manage_borrowings');
@@ -60,7 +66,7 @@ export default function Requests({ requests = [], assets = [] }: { requests?: As
         event.preventDefault();
         form.transform((data) => ({
             ...data,
-            borrowed_at: new Date(data.borrowed_at).toISOString(),
+            borrowed_at: toIsoOrRaw(data.borrowed_at),
         }));
         form.post('/requests', {
             preserveScroll: true,
